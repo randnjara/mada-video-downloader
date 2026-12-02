@@ -42,6 +42,8 @@ python install_python.py
 
 Mamorona raccourci eo amin'ny bureau sy ao amin'ny menu Démarrer izy. Manavao ho azy koa ny app isaky ny manokatra azy.
 
+Ao amin'ny Chrome/Edge no misokatra ny app (varavarankely manokana, toy ny [MeTube](https://github.com/alexta69/metube)): ny yt-dlp no miasa ao ambadika amin'ny `http://127.0.0.1:47815`. Azo atao koa ny manindry **Installer** ao amin'ny Chrome.
+
 ### Fanavaozana ho azy
 
 - Isaky ny manokatra azy ny app dia mijery raha misy version vaovao, ary manontany anao raha hanavao.

@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mada Video Downloader</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#E53935">
+<style>
+  :root {
+    --bg:#F4F5F7; --card:#FFFFFF; --border:#E3E5E8; --text:#111827; --muted:#6B7280;
+    --field:#F7F8FA; --sec:#ECEEF1; --sec-h:#DDE0E4; --accent:#E53935; --accent-h:#C62828; --ok:#16A34A; --warn:#D97706;
+    --shadow:0 1px 2px rgba(16,24,40,.06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg:#121317; --card:#1C1E24; --border:#2A2D35; --text:#F3F4F6; --muted:#9CA3AF;
+      --field:#24262E; --sec:#2A2D35; --sec-h:#353944; --accent:#EF5350; --accent-h:#E53935; --ok:#22C55E; --warn:#F59E0B;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg:#121317; --card:#1C1E24; --border:#2A2D35; --text:#F3F4F6; --muted:#9CA3AF;
+    --field:#24262E; --sec:#2A2D35; --sec-h:#353944; --accent:#EF5350; --accent-h:#E53935; --ok:#22C55E; --warn:#F59E0B;
+  }
+  * { box-sizing:border-box; }
+  html, body { margin:0; background:var(--bg); color:var(--text);
+    font:14px/1.45 "Segoe UI", system-ui, -apple-system, "Noto Sans", "Hiragino Sans", "Microsoft YaHei", sans-serif; }
+  .wrap { max-width:960px; margin:0 auto; padding:20px 16px 40px; }
+  header { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:16px; }
+  .logo { width:46px; height:46px; border-radius:14px; background:var(--accent); display:grid; place-items:center; flex:none; }
+  .logo svg { width:26px; height:26px; }
+  h1 { font-size:20px; margin:0; }
+  .sub { color:var(--muted); font-size:12.5px; }
+  .grow { flex:1; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:16px; margin-bottom:12px; box-shadow:var(--shadow); }
+  .row { display:flex; gap:8px; align-items:center; }
+  .row.wrap-sm { flex-wrap:wrap; }
+  input[type=text], select { width:100%; height:42px; border-radius:10px; border:1px solid var(--border); background:var(--field);
+    color:var(--text); padding:0 12px; font:inherit; outline:none; }
+  input[type=text]:focus, select:focus { border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
+  .url { height:48px; font-size:15px; }
+  button { font:inherit; font-weight:600; border:0; border-radius:10px; height:42px; padding:0 16px; cursor:pointer; color:var(--text);
+    background:var(--sec); white-space:nowrap; transition:background .15s, transform .05s; }
+  button:hover { background:var(--sec-h); }
+  button:active { transform:translateY(1px); }
+  button:disabled { opacity:.5; cursor:default; }
+  .btn-dark { background:var(--text); color:var(--bg); }
+  .btn-dark:hover { background:var(--muted); }
+  .btn-main { width:100%; height:54px; font-size:17px; background:var(--accent); color:#fff; border-radius:14px; }
+  .btn-main:hover { background:var(--accent-h); }
+  .seg { display:flex; background:var(--sec); border-radius:10px; padding:3px; gap:3px; }
+  .seg button { height:32px; background:transparent; padding:0 12px; font-size:13px; }
+  .seg button.on { background:var(--card); box-shadow:var(--shadow); }
+  .seg.big { width:100%; }
+  .seg.big button { flex:1; height:38px; font-size:14px; }
+  .info { display:none; gap:12px; align-items:center; margin-top:12px; }
+  .info.show { display:flex; }
+  .thumb { width:128px; height:72px; border-radius:8px; background:var(--field) center/cover no-repeat; flex:none; }
+  .info b { display:block; font-size:15px; }
+  .meta { color:var(--muted); font-size:12.5px; }
+  .grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:12px; margin-top:12px; }
+  label.f span { display:block; color:var(--muted); font-size:12px; font-weight:600; margin-bottom:4px; }
+  .switches { display:flex; gap:24px; flex-wrap:wrap; margin-top:14px; }
+  .sw { display:flex; align-items:center; gap:8px; cursor:pointer; user-select:none; }
+  .sw input { appearance:none; width:38px; height:22px; border-radius:11px; background:var(--sec-h); position:relative; cursor:pointer; margin:0; transition:background .15s; }
+  .sw input::after { content:""; position:absolute; top:3px; left:3px; width:16px; height:16px; border-radius:50%; background:#fff; transition:left .15s; }
+  .sw input:checked { background:var(--accent); }
+  .sw input:checked::after { left:19px; }
+  .status { color:var(--muted); min-height:20px; margin:8px 2px 0; font-size:13px; }
+  .status.err { color:var(--accent); }
+  h2 { font-size:15px; margin:22px 2px 10px; display:flex; align-items:center; gap:8px; }
+  h2 .grow { flex:1; }
+  h2 button { height:32px; font-size:12.5px; }
+  .job { display:flex; gap:12px; align-items:center; }
+  .job .thumb { width:96px; height:54px; }
+  .job .body { flex:1; min-width:0; }
+  .job .t { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .bar { height:8px; background:var(--sec); border-radius:4px; overflow:hidden; margin:6px 0 4px; }
+  .bar i { display:block; height:100%; background:var(--accent); width:0; transition:width .4s; }
+  .job.done .bar i { background:var(--ok); }
+  .badge { font-size:11.5px; font-weight:700; padding:2px 8px; border-radius:999px; background:var(--sec); color:var(--muted); }
+  .badge.downloading { background:color-mix(in srgb, var(--accent) 18%, transparent); color:var(--accent); }
+  .badge.done { background:color-mix(in srgb, var(--ok) 18%, transparent); color:var(--ok); }
+  .badge.partial, .badge.error { background:color-mix(in srgb, var(--warn) 20%, transparent); color:var(--warn); }
+  .job .acts { display:flex; gap:6px; }
+  .job .acts button { height:34px; padding:0 12px; font-size:12.5px; }
+  .err-line { color:var(--warn); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .empty { color:var(--muted); text-align:center; padding:26px 10px; }
+  @media (max-width:680px) {
+    .grid { grid-template-columns:1fr; }
+    .row.wrap-sm > * { flex:1 1 auto; }
+    .job .thumb { display:none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo"><svg viewBox="0 0 24 24" fill="#fff"><path d="M10 3h4v8h4l-6 7-6-7h4z"/><rect x="5" y="19" width="14" height="2.4" rx="1.2"/></svg></div>
+    <div><h1>Mada Video Downloader</h1><div class="sub" data-i="subtitle"></div></div>
+    <div class="grow"></div>
+    <button id="installBtn" style="display:none" class="btn-dark" data-i="install"></button>
+    <div class="seg" id="theme">
+      <button data-v="light" data-i="light"></button><button data-v="dark" data-i="dark"></button><button data-v="system" data-i="system"></button>
+    </div>
+    <select id="lang" style="width:auto;height:38px"></select>
+  </header>
+
+  <div class="card">
+    <div class="row wrap-sm">
+      <input id="url" class="url" type="text" autocomplete="off" spellcheck="false" data-ph="url_placeholder">
+      <button id="paste" data-i="paste"></button>
+      <button id="analyze" class="btn-dark" data-i="analyze"></button>
+    </div>
+    <div class="info" id="info">
+      <div class="thumb" id="ithumb"></div>
+      <div><b id="ititle"></b><div class="meta" id="imeta"></div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="seg big" id="mode"><button data-v="video" data-i="video" class="on"></button><button data-v="audio" data-i="audio"></button></div>
+    <div class="grid">
+      <label class="f"><span data-i="quality"></span><select id="quality"></select></label>
+      <label class="f"><span data-i="format"></span><select id="format"></select></label>
+      <label class="f"><span data-i="items"></span><input id="items" type="text" data-ph="items_hint"></label>
+    </div>
+    <div class="switches">
+      <label class="sw"><input type="checkbox" id="single"><span data-i="single"></span></label>
+      <label class="sw"><input type="checkbox" id="subs"><span data-i="subtitles"></span></label>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row wrap-sm">
+      <b style="white-space:nowrap" data-i="folder"></b>
+      <input id="dir" type="text">
+      <button id="browse" data-i="browse"></button>
+      <button id="open" data-i="open"></button>
+    </div>
+  </div>
+
+  <button id="dl" class="btn-main"></button>
+  <div class="status" id="status"></div>
+
+  <h2><span data-i="downloads"></span><span class="grow"></span><button id="clear" data-i="clear"></button></h2>
+  <div id="jobs"></div>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("mada." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("mada." + k, JSON.stringify(v)); } catch {} },
+};
+let CFG = null, LANG = "en", MODE = store.get("mode", "video"), LAST_INFO = null;
+
+const t = (k, vars) => {
+  let s = (CFG.i18n[LANG] && CFG.i18n[LANG][k]) || CFG.i18n.en[k] || k;
+  if (vars) for (const [a, b] of Object.entries(vars)) s = s.replace("{" + a + "}", b);
+  return s;
+};
+
+async function api(path, body) {
+  const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  const r = await fetch(path, opt);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+function setStatus(text, err = false) { const s = $("#status"); s.textContent = text || ""; s.classList.toggle("err", err); }
+
+function applyTheme(v) {
+  store.set("theme", v);
+  if (v === "system") document.documentElement.removeAttribute("data-theme");
+  else document.documentElement.setAttribute("data-theme", v);
+  document.querySelectorAll("#theme button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
+}
+
+function applyLang() {
+  document.documentElement.lang = LANG;
+  document.querySelectorAll("[data-i]").forEach(el => el.textContent = t(el.dataset.i));
+  document.querySelectorAll("[data-ph]").forEach(el => el.placeholder = t(el.dataset.ph));
+  $("#dl").textContent = "⬇  " + t("download");
+  if (!$("#status").classList.contains("err")) setStatus(t("ready"));
+  renderJobs(window._jobs || []);
+}
+
+function fillFormats() {
+  const list = MODE === "audio" ? CFG.audio_formats : CFG.video_formats;
+  const want = store.get(MODE === "audio" ? "afmt" : "vfmt", list[0]);
+  $("#format").innerHTML = list.map(f => `<option ${f === want ? "selected" : ""}>${f}</option>`).join("");
+  $("#quality").disabled = MODE === "audio";
+  document.querySelectorAll("#mode button").forEach(b => b.classList.toggle("on", b.dataset.v === MODE));
+}
+
+async function analyze() {
+  const url = $("#url").value.trim();
+  if (!url) { setStatus(t("enter_url"), true); $("#url").focus(); return; }
+  $("#analyze").disabled = true; setStatus(t("analyzing"));
+  try {
+    const i = await api("/api/info", { url });
+    LAST_INFO = { url, ...i };
+    $("#ititle").textContent = i.title;
+    $("#imeta").textContent = i.kind === "playlist"
+      ? (i.count ? t("playlist_info", { n: i.count }) : t("playlist_info", { n: "" }).split(" · ")[0])
+      : t("video_info", { d: i.duration || "?" }) + (i.uploader ? "  ·  " + i.uploader : "");
+    $("#ithumb").style.backgroundImage = i.thumb ? `url("${i.thumb}")` : "";
+    $("#info").classList.add("show");
+    setStatus(t("ready"));
+  } catch (e) { setStatus(t("error") + " : " + e.message, true); }
+  finally { $("#analyze").disabled = false; }
+}
+
+async function startDownload() {
+  const url = $("#url").value.trim();
+  if (!url) { setStatus(t("enter_url"), true); $("#url").focus(); return; }
+  const same = LAST_INFO && LAST_INFO.url === url;
+  const body = {
+    url, mode: MODE, quality: $("#quality").value, format: $("#format").value, items: $("#items").value,
+    single: $("#single").checked, subs: $("#subs").checked, dir: $("#dir").value,
+    title: same ? LAST_INFO.title : "", thumb: same ? LAST_INFO.thumb : null,
+  };
+  store.set("dir", body.dir); store.set("quality", body.quality);
+  try { await api("/api/download", body); setStatus(t("downloading") + "…"); poll(); }
+  catch (e) { setStatus(t("error") + " : " + e.message, true); }
+}
+
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function renderJobs(list) {
+  window._jobs = list;
+  const box = $("#jobs");
+  if (!CFG) return;
+  if (!list.length) { box.innerHTML = `<div class="card empty">${esc(t("empty"))}</div>`; return; }
+  const label = { queued: t("queued"), downloading: t("downloading"), done: t("done"), partial: t("partial"), error: t("error"), cancelled: t("cancelled") };
+  box.innerHTML = list.map(j => {
+    const active = j.status === "queued" || j.status === "downloading";
+    const pct = j.status === "done" ? 100 : (j.progress || 0);
+    const details = active
+      ? [j.item ? t("item") + " " + j.item : "", j.status === "downloading" ? pct.toFixed(1) + "%" : "", j.speed, j.eta].filter(Boolean).join("  ·  ")
+      : [j.mode === "audio" ? "🎵 " + j.format.toUpperCase() : "🎬 " + j.quality + " · " + j.format.toUpperCase(), j.done_files ? "✓ " + j.done_files : ""].filter(Boolean).join("  ·  ");
+    const err = (j.status === "error" || j.status === "partial") && j.error ? `<div class="err-line" title="${esc(j.error)}">${esc(j.error)}</div>` : "";
+    return `<div class="card job ${j.status}">
+      <div class="thumb" style="${j.thumb ? `background-image:url('${esc(j.thumb)}')` : ""}"></div>
+      <div class="body">
+        <div class="row"><div class="t grow" title="${esc(j.title)}">${esc(j.title)}</div><span class="badge ${j.status}">${esc(label[j.status] || j.status)}</span></div>
+        <div class="bar"><i style="width:${pct}%"></i></div>
+        <div class="meta">${esc(details)}</div>${err}
+      </div>
+      <div class="acts">
+        ${active ? `<button data-cancel="${j.id}">✕ ${esc(t("cancel"))}</button>` : `<button data-open="${esc(j.dir)}">📁</button>`}
+      </div></div>`;
+  }).join("");
+}
+
+let pollTimer = null;
+async function poll() {
+  clearTimeout(pollTimer);
+  try {
+    const list = await api("/api/jobs");
+    renderJobs(list);
+    const active = list.some(j => j.status === "queued" || j.status === "downloading");
+    if (!active && $("#status").textContent.startsWith(t("downloading"))) setStatus(t("ready"));
+    pollTimer = setTimeout(poll, active ? 800 : 3000);
+  } catch { pollTimer = setTimeout(poll, 3000); }
+}
+
+async function init() {
+  CFG = await api("/api/config");
+  LANG = store.get("lang", CFG.system_lang);
+  $("#lang").innerHTML = Object.entries(CFG.languages).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
+  $("#lang").value = LANG;
+  $("#quality").innerHTML = CFG.qualities.map(q => `<option>${q}</option>`).join("");
+  $("#quality").value = store.get("quality", "Best");
+  $("#dir").value = store.get("dir", CFG.dir);
+  document.title = "Mada Video Downloader v" + CFG.version;
+  fillFormats(); applyTheme(store.get("theme", "system")); applyLang(); poll();
+  $("#url").focus();
+}
+
+// événements
+$("#lang").onchange = (e) => { LANG = e.target.value; store.set("lang", LANG); applyLang(); };
+$("#theme").onclick = (e) => { const b = e.target.closest("button"); if (b) applyTheme(b.dataset.v); };
+$("#mode").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; MODE = b.dataset.v; store.set("mode", MODE); fillFormats(); };
+$("#format").onchange = (e) => store.set(MODE === "audio" ? "afmt" : "vfmt", e.target.value);
+$("#analyze").onclick = analyze;
+$("#url").addEventListener("keydown", (e) => { if (e.key === "Enter") analyze(); });
+$("#url").addEventListener("paste", () => setTimeout(analyze, 50));
+$("#paste").onclick = async () => {
+  try { const s = (await navigator.clipboard.readText()).trim(); if (s) { $("#url").value = s; analyze(); } }
+  catch { $("#url").focus(); setStatus("Ctrl+V", false); }
+};
+$("#dl").onclick = startDownload;
+$("#open").onclick = () => api("/api/open-folder", { dir: $("#dir").value }).catch(e => setStatus(e.message, true));
+$("#browse").onclick = async () => {
+  try { const r = await api("/api/choose-folder", { dir: $("#dir").value }); if (r.dir) { $("#dir").value = r.dir; store.set("dir", r.dir); } }
+  catch (e) { setStatus(e.message, true); }
+};
+$("#clear").onclick = () => api("/api/clear", {}).then(poll);
+$("#jobs").onclick = (e) => {
+  const c = e.target.closest("[data-cancel]"); if (c) api("/api/cancel", { id: c.dataset.cancel }).then(poll);
+  const o = e.target.closest("[data-open]"); if (o) api("/api/open-folder", { dir: o.dataset.open });
+};
+
+// installation (PWA)
+let deferredPrompt = null;
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferredPrompt = e; $("#installBtn").style.display = ""; });
+$("#installBtn").onclick = async () => { if (!deferredPrompt) return; deferredPrompt.prompt(); await deferredPrompt.userChoice; deferredPrompt = null; $("#installBtn").style.display = "none"; };
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+
+init().catch(e => setStatus("Erreur de démarrage : " + e.message, true));
+</script>
+</body>
+</html>

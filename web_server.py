@@ -1,0 +1,379 @@
+"""Mada Video Downloader - interface web locale (comme MeTube, sans Docker).
+
+Lance un petit serveur sur http://127.0.0.1:47815 et l'interface s'ouvre dans le navigateur.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+import uuid
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse
+import urllib.request
+
+from yt_dlp.utils import DownloadCancelled
+
+from core import AUDIO_FORMATS, QUALITIES, VIDEO_FORMATS, DownloadOptions, download, get_info
+from i18n import LANGUAGES, T, system_language
+
+try:
+    from version import VERSION
+except ImportError:
+    VERSION = "dev"
+
+HOST = "127.0.0.1"
+HERE = os.path.dirname(os.path.abspath(__file__))
+BASE_PORT = int(os.environ.get("MADA_PORT", "47815"))  # port tsy dia ampiasain'ny app hafa
+PORT_FILE = os.path.join(HERE, ".port")
+PORT = BASE_PORT
+WEB = os.path.join(HERE, "web")
+IDLE_EXIT = 15 * 60  # mijanona ho azy raha tsy misy mampiasa 15 minitra
+MAX_PARALLEL = 2
+
+MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+        ".css": "text/css; charset=utf-8", ".json": "application/json", ".png": "image/png",
+        ".svg": "image/svg+xml", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json"}
+
+last_seen = time.time()
+jobs: dict[str, dict] = {}
+jobs_lock = threading.Lock()
+slots = threading.Semaphore(MAX_PARALLEL)
+
+
+def default_dir() -> str:
+    return DownloadOptions(url="").output_dir
+
+
+# ---------------------------------------------------------------- téléchargements
+class JobLogger:
+    def __init__(self, job):
+        self.job = job
+
+    def _add(self, msg):
+        with jobs_lock:
+            self.job["log"].append(msg)
+            del self.job["log"][:-40]
+
+    def debug(self, msg):
+        if not msg.startswith("[debug]") and not msg.startswith("[download] "):
+            self._add(msg)
+
+    def info(self, msg):
+        self._add(msg)
+
+    def warning(self, msg):
+        self._add("⚠ " + msg)
+
+    def error(self, msg):
+        self._add("✗ " + msg)
+        with jobs_lock:
+            self.job["error"] = msg
+
+
+def run_job(job: dict, opts: DownloadOptions):
+    job["status"] = "queued"
+    with slots:
+        if job["cancel"]:
+            job["status"] = "cancelled"
+            return
+        job["status"] = "downloading"
+
+        def hook(d):
+            if job["cancel"]:
+                raise DownloadCancelled()
+            if d["status"] == "downloading":
+                total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+                done = d.get("downloaded_bytes") or 0
+                info = d.get("info_dict") or {}
+                with jobs_lock:
+                    job["progress"] = round(done * 100 / total, 1) if total else job["progress"]
+                    job["speed"] = (d.get("_speed_str") or "").strip()
+                    job["eta"] = (d.get("_eta_str") or "").strip()
+                    job["file"] = os.path.basename(d.get("filename", ""))
+                    if info.get("playlist_index"):
+                        job["item"] = f'{info.get("playlist_index")}/{info.get("n_entries") or "?"}'
+                    if info.get("title") and not job.get("title_fixed"):
+                        job["title"] = info["title"]
+            elif d["status"] == "finished":
+                with jobs_lock:
+                    job["done_files"] += 1
+                    job["progress"] = 100
+
+        try:
+            code = download(opts, hook, JobLogger(job))
+            job["status"] = "done" if code == 0 else "partial"
+        except DownloadCancelled:
+            job["status"] = "cancelled"
+        except Exception as e:  # noqa: BLE001
+            job["status"] = "cancelled" if job["cancel"] else "error"
+            job["error"] = job.get("error") or str(e)
+        finally:
+            job["finished_at"] = time.time()
+
+
+def start_job(p: dict) -> dict:
+    audio = p.get("mode") == "audio"
+    fmt = p.get("format") or ("mp3" if audio else "mp4")
+    opts = DownloadOptions(
+        url=p["url"].strip(),
+        output_dir=p.get("dir") or default_dir(),
+        quality=p.get("quality") or "Best",
+        container="mp4" if audio else (fmt if fmt in VIDEO_FORMATS else "mp4"),
+        audio_only=audio,
+        audio_format=fmt if fmt in AUDIO_FORMATS else "mp3",
+        playlist_items=(p.get("items") or "").strip(),
+        no_playlist=bool(p.get("single")),
+        subtitles=bool(p.get("subs")),
+    )
+    job = {"id": uuid.uuid4().hex[:10], "url": opts.url, "title": p.get("title") or opts.url,
+           "title_fixed": bool(p.get("title")), "thumb": p.get("thumb"), "mode": "audio" if audio else "video",
+           "quality": opts.quality, "format": fmt, "dir": opts.output_dir, "status": "queued", "progress": 0,
+           "speed": "", "eta": "", "file": "", "item": "", "done_files": 0, "error": "", "log": [],
+           "cancel": False, "created": time.time()}
+    with jobs_lock:
+        jobs[job["id"]] = job
+    threading.Thread(target=run_job, args=(job, opts), daemon=True).start()
+    return job
+
+
+def public(job: dict) -> dict:
+    return {k: v for k, v in job.items() if k not in ("cancel",)}
+
+
+# ---------------------------------------------------------------- dossier
+def open_folder(path: str):
+    os.makedirs(path, exist_ok=True)
+    if sys.platform.startswith("win"):
+        os.startfile(path)  # noqa: S606
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", path])
+    else:
+        subprocess.Popen(["xdg-open", path])
+
+
+def choose_folder(initial: str) -> str:
+    """Boîte de dialogue native, dans un processus séparé (pas de Tk dans le serveur)."""
+    code = ("import tkinter as tk, tkinter.filedialog as f, sys;r=tk.Tk();r.withdraw();"
+            "r.attributes('-topmost',True);p=f.askdirectory(initialdir=sys.argv[1]);print(p or '')")
+    exe = sys.executable
+    if exe.lower().endswith("pythonw.exe"):
+        alt = os.path.join(os.path.dirname(exe), "python.exe")
+        exe = alt if os.path.exists(alt) else exe
+    out = subprocess.run([exe, "-c", code, initial], capture_output=True, text=True, timeout=600,
+                         creationflags=0x08000000 if sys.platform.startswith("win") else 0)
+    return out.stdout.strip()
+
+
+# ---------------------------------------------------------------- HTTP
+class Handler(BaseHTTPRequestHandler):
+    server_version = "MadaVideo"
+
+    def log_message(self, fmt, *args):  # silencieux
+        pass
+
+    def _host_ok(self) -> bool:
+        host = (self.headers.get("Host") or "").split(":")[0]
+        return host in ("127.0.0.1", "localhost")  # anti DNS-rebinding
+
+    def _send(self, code, body: bytes, ctype="application/json"):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, obj, code=200):
+        self._send(code, json.dumps(obj, ensure_ascii=False).encode())
+
+    def _body(self) -> dict:
+        n = int(self.headers.get("Content-Length") or 0)
+        return json.loads(self.rfile.read(n) or b"{}")
+
+    def do_GET(self):  # noqa: N802
+        global last_seen
+        if not self._host_ok():
+            return self._send(403, b"forbidden", "text/plain")
+        last_seen = time.time()
+        path = urlparse(self.path).path
+        if path == "/api/ping":
+            return self._json({"app": "mada", "version": VERSION})
+        if path == "/api/config":
+            return self._json({"version": VERSION, "dir": default_dir(), "qualities": list(QUALITIES),
+                               "video_formats": VIDEO_FORMATS, "audio_formats": AUDIO_FORMATS,
+                               "languages": LANGUAGES, "i18n": T, "system_lang": system_language()})
+        if path == "/api/jobs":
+            with jobs_lock:
+                return self._json([public(j) for j in sorted(jobs.values(), key=lambda j: -j["created"])])
+        # fichiers statiques
+        rel = "index.html" if path in ("/", "") else path.lstrip("/")
+        full = os.path.normpath(os.path.join(WEB, rel))
+        if not full.startswith(WEB) or not os.path.isfile(full):
+            return self._send(404, b"not found", "text/plain")
+        with open(full, "rb") as f:
+            data = f.read()
+        self._send(200, data, MIME.get(os.path.splitext(full)[1], "application/octet-stream"))
+
+    def do_POST(self):  # noqa: N802
+        global last_seen
+        if not self._host_ok() or "application/json" not in (self.headers.get("Content-Type") or ""):
+            return self._send(403, b"forbidden", "text/plain")
+        last_seen = time.time()
+        path = urlparse(self.path).path
+        try:
+            p = self._body()
+            if path == "/api/info":
+                info = get_info(p["url"])
+                kind = "playlist" if info.get("_type") == "playlist" else "video"
+                thumbs = info.get("thumbnails") or []
+                entries = list(info.get("entries") or [])
+                if kind == "playlist" and not thumbs and entries:
+                    thumbs = entries[0].get("thumbnails") or []
+                thumb = info.get("thumbnail") or (thumbs[-1].get("url") if thumbs else None)
+                return self._json({"title": info.get("title") or p["url"], "kind": kind,
+                                   "count": info.get("playlist_count"), "duration": info.get("duration_string"),
+                                   "uploader": info.get("uploader") or info.get("channel"), "thumb": thumb})
+            if path == "/api/download":
+                if not (p.get("url") or "").strip():
+                    return self._json({"error": "url"}, 400)
+                return self._json(public(start_job(p)))
+            if path == "/api/cancel":
+                with jobs_lock:
+                    j = jobs.get(p.get("id"))
+                    if j:
+                        j["cancel"] = True
+                return self._json({"ok": bool(j)})
+            if path == "/api/clear":
+                with jobs_lock:
+                    for k in [k for k, j in jobs.items() if j["status"] in ("done", "partial", "error", "cancelled")]:
+                        del jobs[k]
+                return self._json({"ok": True})
+            if path == "/api/open-folder":
+                open_folder(p.get("dir") or default_dir())
+                return self._json({"ok": True})
+            if path == "/api/choose-folder":
+                return self._json({"dir": choose_folder(p.get("dir") or default_dir())})
+            return self._json({"error": "unknown"}, 404)
+        except Exception as e:  # noqa: BLE001
+            msg = str(e).strip().splitlines()[-1] if str(e).strip() else repr(e)
+            return self._json({"error": msg}, 500)
+
+
+# ---------------------------------------------------------------- démarrage
+def ping(port: int) -> bool:
+    try:
+        with urllib.request.urlopen(f"http://{HOST}:{port}/api/ping", timeout=1.5) as r:
+            return json.load(r).get("app") == "mada"
+    except Exception:
+        return False
+
+
+def running_port() -> int | None:
+    """Port an'ny Mada efa mandeha (raha misy)."""
+    try:
+        p = int(open(PORT_FILE).read().strip())
+        if ping(p):
+            return p
+    except Exception:
+        pass
+    return BASE_PORT if ping(BASE_PORT) else None
+
+
+class ExclusiveServer(ThreadingHTTPServer):
+    allow_reuse_address = False  # tsy mizara port amin'ny app hafa
+    daemon_threads = True
+
+    def server_bind(self):
+        import socket
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):  # Windows: tsy avela hisy app hafa haka ny port
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
+def make_server() -> ExclusiveServer:
+    global PORT
+    last = None
+    for port in range(BASE_PORT, BASE_PORT + 20):
+        try:
+            srv = ExclusiveServer((HOST, port), Handler)
+        except OSError as e:
+            last = e
+            continue
+        # fanamarinana: tena antsika ve no mamaly amin'ity port ity?
+        PORT = port
+        try:
+            with open(PORT_FILE, "w") as f:
+                f.write(str(port))
+        except OSError:
+            pass
+        return srv
+    raise OSError(f"Aucun port libre ({BASE_PORT}-{BASE_PORT + 19}) : {last}")
+
+
+def find_browser_app() -> list[str] | None:
+    """Chrome / Edge en mode application (fenêtre sans barre d'adresse)."""
+    cands = []
+    if sys.platform.startswith("win"):
+        for base in (os.environ.get("PROGRAMFILES", ""), os.environ.get("PROGRAMFILES(X86)", ""),
+                     os.environ.get("LOCALAPPDATA", "")):
+            cands += [os.path.join(base, "Google", "Chrome", "Application", "chrome.exe"),
+                      os.path.join(base, "Microsoft", "Edge", "Application", "msedge.exe")]
+    elif sys.platform == "darwin":
+        cands += ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+                  "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"]
+    else:
+        cands += ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/microsoft-edge"]
+    for c in cands:
+        if c and os.path.isfile(c):
+            return [c]
+    return None
+
+
+def open_ui(port: int):
+    url = f"http://{HOST}:{port}/"
+    b = find_browser_app()
+    if b:
+        try:
+            subprocess.Popen(b + [f"--app={url}", "--window-size=1000,860"])
+            return
+        except Exception:
+            pass
+    webbrowser.open(url)
+
+
+def idle_watch(server):
+    while True:
+        time.sleep(30)
+        with jobs_lock:
+            busy = any(j["status"] in ("queued", "downloading") for j in jobs.values())
+        if not busy and time.time() - last_seen > IDLE_EXIT:
+            server.shutdown()
+            return
+
+
+def main(open_browser=True):
+    port = running_port()
+    if port:
+        if open_browser:
+            open_ui(port)
+        return
+    server = make_server()
+    threading.Thread(target=idle_watch, args=(server,), daemon=True).start()
+    if open_browser:
+        threading.Timer(0.3, open_ui, args=(PORT,)).start()
+    try:
+        server.serve_forever()
+    finally:
+        try:
+            os.remove(PORT_FILE)
+        except OSError:
+            pass
+
+
+if __name__ == "__main__":
+    main(open_browser="--no-browser" not in sys.argv)

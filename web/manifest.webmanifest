@@ -1,0 +1,15 @@
+{
+  "name": "Mada Video Downloader",
+  "short_name": "Mada Video",
+  "description": "Download videos, playlists and music in any quality",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#121317",
+  "theme_color": "#E53935",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

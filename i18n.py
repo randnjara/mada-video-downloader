@@ -218,3 +218,20 @@ class Translator:
     def __call__(self, key: str, **kw) -> str:
         s = T[self.lang].get(key) or T["en"].get(key, key)
         return s.format(**kw) if kw else s
+
+
+# Clés ajoutées pour l'interface web
+_EXTRA = {
+    "en": {"downloads": "Downloads", "clear": "Clear finished", "queued": "Waiting", "empty": "No downloads yet. Paste a link above to start.", "item": "Video", "install": "Install app", "partial": "Done (some failed)"},
+    "fr": {"downloads": "Téléchargements", "clear": "Effacer les terminés", "queued": "En attente", "empty": "Aucun téléchargement. Collez un lien ci-dessus pour commencer.", "item": "Vidéo", "install": "Installer l'app", "partial": "Terminé (certains ont échoué)"},
+    "mg": {"downloads": "Fampidinana", "clear": "Fafao ny vita", "queued": "Miandry", "empty": "Mbola tsy misy. Apetaho eo ambony ny rohy hanombohana.", "item": "Video", "install": "Apetraho ny app", "partial": "Vita (nisy tsy tafidina)"},
+    "es": {"downloads": "Descargas", "clear": "Borrar terminadas", "queued": "En espera", "empty": "Aún no hay descargas. Pega un enlace arriba para empezar.", "item": "Vídeo", "install": "Instalar app", "partial": "Completado (algunos fallaron)"},
+    "pt": {"downloads": "Downloads", "clear": "Limpar concluídos", "queued": "Aguardando", "empty": "Nenhum download ainda. Cole um link acima para começar.", "item": "Vídeo", "install": "Instalar app", "partial": "Concluído (alguns falharam)"},
+    "de": {"downloads": "Downloads", "clear": "Fertige entfernen", "queued": "Wartet", "empty": "Noch keine Downloads. Füge oben einen Link ein.", "item": "Video", "install": "App installieren", "partial": "Fertig (einige fehlgeschlagen)"},
+    "it": {"downloads": "Download", "clear": "Rimuovi completati", "queued": "In attesa", "empty": "Nessun download. Incolla un link sopra per iniziare.", "item": "Video", "install": "Installa app", "partial": "Completato (alcuni non riusciti)"},
+    "ru": {"downloads": "Загрузки", "clear": "Убрать завершённые", "queued": "В очереди", "empty": "Загрузок пока нет. Вставьте ссылку выше.", "item": "Видео", "install": "Установить", "partial": "Готово (часть с ошибками)"},
+    "zh": {"downloads": "下载", "clear": "清除已完成", "queued": "等待中", "empty": "暂无下载。在上方粘贴链接即可开始。", "item": "视频", "install": "安装应用", "partial": "完成（部分失败）"},
+    "ja": {"downloads": "ダウンロード", "clear": "完了を消去", "queued": "待機中", "empty": "まだダウンロードはありません。上にリンクを貼り付けてください。", "item": "動画", "install": "アプリをインストール", "partial": "完了（一部失敗）"},
+}
+for _k, _v in _EXTRA.items():
+    T[_k].update(_v)

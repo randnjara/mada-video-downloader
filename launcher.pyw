@@ -177,9 +177,15 @@ def repair_window(fn):
 
 
 def start_app():
-    import app
+    if "--tk" in sys.argv:  # endrika taloha (Tkinter)
+        import app
 
-    app.App().mainloop()
+        app.App().mainloop()
+        return
+    # endrika vaovao: pejy web ao amin'ny Chrome/Edge (toy ny MeTube)
+    import web_server
+
+    web_server.main(open_browser=True)
 
 
 def setup_log():
@@ -214,7 +220,7 @@ def main():
     except Exception:
         pass  # tsy misy internet: alefa ihany ny version efa misy
     try:
-        import app  # noqa: F401  (manamarina fa tsy simba ny bibliothèque)
+        import core  # noqa: F401  (manamarina fa tsy simba ny bibliothèque)
         import yt_dlp
 
         yt_dlp.YoutubeDL  # noqa: B018  (tsy maintsy misy: raha tsy izany, simba ny yt-dlp)
@@ -222,7 +228,7 @@ def main():
         # bibliothèque simba na tsy feno: amboarina ho azy
         repair_window(lambda: pip_install("--force-reinstall", "--no-deps", "yt-dlp[default]")
                       or pip_install("-r", "requirements.txt"))
-        for m in [k for k in sys.modules if k in ("app", "core", "updater", "i18n") or k.startswith("yt_dlp")]:
+        for m in [k for k in sys.modules if k in ("app", "core", "updater", "i18n", "web_server") or k.startswith("yt_dlp")]:
             del sys.modules[m]
     # fanavaozana yt-dlp (indray mandeha isan-kerinandro) ALOHA ny hanokafana ny app,
     # mba tsy hisy fanavaozana mandritra ny téléchargement
