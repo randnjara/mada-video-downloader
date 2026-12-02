@@ -56,6 +56,7 @@ android {
 }
 
 dependencies {
+    implementation("androidx.core:core:1.13.1")
     val ytdl = "0.18.1"
     implementation("io.github.junkfood02.youtubedl-android:library:$ytdl")
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:$ytdl")
