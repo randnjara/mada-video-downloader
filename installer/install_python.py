@@ -28,6 +28,10 @@ class _Nothing:
 
 
 def main():
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
     os.makedirs(TARGET, exist_ok=True)
     if len(sys.argv) >= 3 and sys.argv[1] == "--from":  # oh: --from <dossier> <tag>
         src_dir, tag = sys.argv[2], sys.argv[3]
