@@ -32,6 +32,16 @@ Miorina amin'ny [yt-dlp](https://github.com/yt-dlp/yt-dlp).
 - **macOS**: sokafy ilay `.dmg`, dia tariho ho any amin'ny *Applications* ilay app. Amin'ny fanokafana voalohany: clic droit → *Ouvrir*.
 - **Android**: sokafy ilay `.apk`, ary ekeo ny "Installer des applications inconnues". Azo atao ihany koa ny manindry *Partager* ao amin'ny YouTube/TikTok/Facebook, dia misafidy *Mada Video*. Ao amin'ny `Download/MadaVideo` no hipetrahan'ny video.
 
+### Raha sakanan'ny Windows ilay Setup (Smart App Control, "Erreur 4551")
+
+Raha efa misy [Python](https://www.python.org/downloads/) ao amin'ny ordinateranao, alaivo ny [`install_python.py`](https://raw.githubusercontent.com/randnjara/mada-video-downloader/main/installer/install_python.py) dia ampandehano:
+
+```
+python install_python.py
+```
+
+Mamorona raccourci eo amin'ny bureau sy ao amin'ny menu Démarrer izy. Manavao ho azy koa ny app isaky ny manokatra azy.
+
 ### Fanavaozana ho azy
 
 - Isaky ny manokatra azy ny app dia mijery raha misy version vaovao, ary manontany anao raha hanavao.

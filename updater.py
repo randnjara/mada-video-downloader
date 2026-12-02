@@ -28,7 +28,8 @@ def _parse(v: str) -> tuple:
 
 def check() -> dict | None:
     """Mamerina ny release vaovao raha misy, raha tsy izany None."""
-    if VERSION.endswith("-dev"):
+    # mode Python (launcher.pyw): ny lanceur no manavao ny code
+    if VERSION.endswith("-dev") or not getattr(sys, "frozen", False):
         return None
     req = urllib.request.Request(API, headers={"User-Agent": "MadaVideoDownloader", "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(req, timeout=10) as r:
