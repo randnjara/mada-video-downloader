@@ -14,9 +14,23 @@ Miorina amin'ny [yt-dlp](https://github.com/yt-dlp/yt-dlp).
 - YouTube, Facebook, TikTok, Vimeo, Instagram, X ary tranonkala an-jatony hafa
 - ffmpeg efa tafiditra ho azy (tsy mila apetraka)
 
-## Fampiasana haingana (.exe)
+## Alaivo
 
-Alaivo ao amin'ny [Releases](https://github.com/randnjara/mada-video-downloader/releases) ny fichier mifanaraka amin'ny solosainao (Windows, macOS, Linux), dia sokafy.
+| Fitaovana | Fichier | Rohy |
+|---|---|---|
+| Windows 10/11 | `MadaVideoDownloader-Setup.exe` | [Alaivo](https://github.com/randnjara/mada-video-downloader/releases/latest/download/MadaVideoDownloader-Setup.exe) |
+| macOS (Apple Silicon) | `MadaVideoDownloader.dmg` | [Alaivo](https://github.com/randnjara/mada-video-downloader/releases/latest/download/MadaVideoDownloader.dmg) |
+| Android 7.0 sy ambony | `MadaVideo.apk` | [Alaivo](https://github.com/randnjara/mada-video-downloader/releases/latest/download/MadaVideo.apk) |
+
+- **Windows**: sokafy ilay Setup, dia hisy raccourci eo amin'ny bureau sy ao amin'ny menu Démarrer.
+- **macOS**: sokafy ilay `.dmg`, dia tariho ho any amin'ny *Applications* ilay app. Amin'ny fanokafana voalohany: clic droit → *Ouvrir*.
+- **Android**: sokafy ilay `.apk`, ary ekeo ny "Installer des applications inconnues". Azo atao ihany koa ny manindry *Partager* ao amin'ny YouTube/TikTok/Facebook, dia misafidy *Mada Video*. Ao amin'ny `Download/MadaVideo` no hipetrahan'ny video.
+
+### Fanavaozana ho azy
+
+- Isaky ny manokatra azy ny app dia mijery raha misy version vaovao, ary manontany anao raha hanavao.
+- Ny GitHub dia mijery isan'andro raha misy yt-dlp vaovao. Raha misy, dia manamboatra version vaovao ho azy.
+- Ao amin'ny Android, havaozina ho azy koa ny yt-dlp isaky ny manokatra ny app.
 
 ## Fampiasana miaraka amin'ny Python
 
@@ -37,9 +51,12 @@ python cli.py URL --items 1-10,15
 
 Safidy rehetra: `python cli.py -h`
 
-## Fanamboarana .exe
+## Fanamboarana (ho an'ny mpamorona)
 
-Rehefa misy tag vaovao (oh: `git tag v1.0.0 && git push --tags`), ny GitHub Actions no manamboatra ho azy ny `.exe` ho an'ny Windows, macOS ary Linux ary mametraka azy ao amin'ny Releases.
+Ny GitHub Actions no manamboatra ny `.exe`, `.dmg` ary `.apk`. Izy no mametraka azy ireo ao amin'ny Releases rehefa:
+- misy tag vaovao (oh: `git tag v1.2.0 && git push --tags`);
+- misy yt-dlp vaovao (jerena isan'andro);
+- tsindriana ny *Run workflow* ao amin'ny tabilao *Actions*.
 
 ## Fanavaozana
 
