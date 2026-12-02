@@ -3,6 +3,10 @@
 Fitaovana maimaim-poana hampidinana video sy playlist manontolo amin'ny kalitao rehetra, toy ny 4K Video Downloader.
 Miorina amin'ny [yt-dlp](https://github.com/yt-dlp/yt-dlp).
 
+| Mazava | Maizina |
+|---|---|
+| ![](docs/screenshot-light.png) | ![](docs/screenshot-dark.png) |
+
 ## Ny azony atao
 
 - Video tokana, playlist manontolo, na video voafidy ao anaty playlist (oh: `1-10,15`)
@@ -13,6 +17,8 @@ Miorina amin'ny [yt-dlp](https://github.com/yt-dlp/yt-dlp).
 - Manohy ny téléchargement tapaka
 - YouTube, Facebook, TikTok, Vimeo, Instagram, X ary tranonkala an-jatony hafa
 - ffmpeg efa tafiditra ho azy (tsy mila apetraka)
+- Endrika maoderina, misy thème mazava sy maizina
+- Fiteny 10: English, Français, Malagasy, Español, Português, Deutsch, Italiano, Русский, 中文, 日本語
 
 ## Alaivo
 

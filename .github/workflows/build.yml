@@ -71,7 +71,7 @@ jobs:
         shell: bash
         run: |
           echo 'VERSION = "${{ needs.prepare.outputs.version }}"' > version.py
-          pyinstaller --noconfirm --onedir --windowed --name MadaVideoDownloader --collect-all imageio_ffmpeg app.py
+          pyinstaller --noconfirm --onedir --windowed --name MadaVideoDownloader --collect-all imageio_ffmpeg --collect-all customtkinter app.py
       - name: Build installer
         run: |
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=${{ needs.prepare.outputs.version }}" installer\windows.iss
@@ -98,7 +98,7 @@ jobs:
         run: |
           echo 'VERSION = "${{ needs.prepare.outputs.version }}"' > version.py
           pyinstaller --noconfirm --onedir --windowed --name MadaVideoDownloader \
-            --osx-bundle-identifier mg.mada.videodownloader --collect-all imageio_ffmpeg app.py
+            --osx-bundle-identifier mg.mada.videodownloader --collect-all imageio_ffmpeg --collect-all customtkinter app.py
           codesign --force --deep -s - "dist/MadaVideoDownloader.app"
           mkdir -p dmg && cp -R "dist/MadaVideoDownloader.app" dmg/ && ln -s /Applications dmg/Applications
           hdiutil create -volname "Mada Video Downloader" -srcfolder dmg -ov -format UDZO dist/MadaVideoDownloader.dmg
