@@ -1,7 +1,13 @@
 """Mada Video Downloader - moteur (miorina amin'ny yt-dlp)."""
 from __future__ import annotations
 
+import json
 import os
+import re
+import shutil
+import sys
+import urllib.parse
+import urllib.request
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
@@ -31,6 +37,67 @@ def ffmpeg_path() -> Optional[str]:
         return imageio_ffmpeg.get_ffmpeg_exe()
     except Exception:
         return None
+
+
+def deno_path() -> Optional[str]:
+    """Runtime JavaScript ilain'ny YouTube mba hahitana ny kalitao rehetra (4K...)."""
+    exe = "deno.exe" if os.name == "nt" else "deno"
+    bundled = os.path.join(getattr(sys, "_MEIPASS", ""), "bin", exe)  # app .exe / .dmg
+    if getattr(sys, "frozen", False) and os.path.isfile(bundled):
+        return bundled
+    try:
+        import deno
+
+        return deno.find_deno_bin()
+    except Exception:
+        return shutil.which("deno")
+
+
+_HANDLE_RE = re.compile(r"^https?://(?:www\.|m\.)?youtube\.com/(@[^/?#]+)(/[^?#]*)?", re.I)
+
+
+def normalize_url(url: str) -> str:
+    """Rohy chaîne @handle -> /channel/UC... (misy chaîne alefan'ny YouTube any amin'ny adiresy maty)."""
+    m = _HANDLE_RE.match(url.strip())
+    if not m:
+        return url
+    handle, tab = m.group(1), (m.group(2) or "").strip("/")
+    try:
+        body = json.dumps({
+            "context": {"client": {"clientName": "WEB", "clientVersion": "2.20251120.00.00", "hl": "en"}},
+            "query": urllib.parse.unquote(handle), "params": "EgIQAg%3D%3D",
+        }).encode()
+        req = urllib.request.Request("https://www.youtube.com/youtubei/v1/search?prettyPrint=false", data=body,
+                                     headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            data = json.load(r)
+    except Exception:
+        return url
+    want = "/" + urllib.parse.unquote(handle).lower()
+    stack = [data]
+    while stack:
+        o = stack.pop()
+        if isinstance(o, dict):
+            c = o.get("channelRenderer")
+            if c:
+                base = c.get("navigationEndpoint", {}).get("browseEndpoint", {}).get("canonicalBaseUrl", "")
+                if base.lower() == want:
+                    return f"https://www.youtube.com/channel/{c['channelId']}" + (f"/{tab}" if tab else "/videos")
+            stack.extend(o.values())
+        elif isinstance(o, list):
+            stack.extend(o)
+    return url
+
+
+def _base_opts() -> dict:
+    opts: dict = {}
+    d = deno_path()
+    if d:
+        opts["js_runtimes"] = {"deno": {"path": d}}
+    ff = ffmpeg_path()
+    if ff:
+        opts["ffmpeg_location"] = ff
+    return opts
 
 
 @dataclass
@@ -84,9 +151,7 @@ def build_ydl_opts(
         "concurrent_fragment_downloads": 4,
         "postprocessors": [],
     }
-    ff = ffmpeg_path()
-    if ff:
-        ydl_opts["ffmpeg_location"] = ff
+    ydl_opts.update(_base_opts())
     if opts.playlist_items:
         ydl_opts["playlist_items"] = opts.playlist_items
     if progress_hook:
@@ -121,8 +186,9 @@ def build_ydl_opts(
 
 def get_info(url: str) -> dict:
     """Maka ny mombamomba ny video/playlist tsy mitelecharge."""
-    with yt_dlp.YoutubeDL({"quiet": True, "extract_flat": "in_playlist", "skip_download": True}) as ydl:
-        return ydl.extract_info(url, download=False) or {}
+    opts = {"quiet": True, "extract_flat": "in_playlist", "skip_download": True, **_base_opts()}
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        return ydl.extract_info(normalize_url(url), download=False) or {}
 
 
 def download(
@@ -131,4 +197,4 @@ def download(
     logger=None,
 ) -> int:
     with yt_dlp.YoutubeDL(build_ydl_opts(opts, progress_hook, logger)) as ydl:
-        return ydl.download([opts.url])
+        return ydl.download([normalize_url(opts.url)])

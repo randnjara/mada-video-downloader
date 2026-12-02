@@ -91,7 +91,7 @@ def update_code(state):
 def update_ytdlp(state):
     if time.time() - state.get("ytdlp_checked", 0) < 7 * 86400:
         return
-    pip_install("-U", "yt-dlp")
+    pip_install("-U", "yt-dlp[default]", "deno")
     state["ytdlp_checked"] = time.time()
     save_state(state)
 
