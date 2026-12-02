@@ -22,6 +22,39 @@ except ImportError:  # miniatures désactivées
     Image = None
 
 APP_NAME = "Mada Video Downloader"
+
+
+def _patch_ctk_buttons():
+    """CustomTkinter 6: tsy mandeha ny clic raha tsy nahita <Enter> aloha ny bokotra
+    (curseur mitsambikina, RustDesk / bureau à distance, tap amin'ny touchpad...).
+    Eto: ampy ho clic izay rehetra mivoaka ao anatin'ny bokotra."""
+    cls = ctk.CTkButton
+    if getattr(cls, "_mada_patched", False):
+        return
+    orig_release = getattr(cls, "_on_release", None)
+    orig_clicked = getattr(cls, "_clicked", None)
+
+    def _pointer_inside(self):
+        try:
+            x, y = self.winfo_pointerxy()
+            w = self.winfo_containing(x, y)
+            return w is not None and str(w).startswith(str(self))
+        except Exception:
+            return True
+
+    if orig_release is not None:
+        def _on_release(self, event=None):
+            if _pointer_inside(self):
+                self._mouse_inside = True
+            return orig_release(self, event)
+
+        cls._on_release = _on_release
+    elif orig_clicked is not None:  # CustomTkinter 5.x: efa mandeha amin'ny <Button-1>
+        pass
+    cls._mada_patched = True
+
+
+_patch_ctk_buttons()
 CONFIG = os.path.join(os.path.expanduser("~"), ".mada_video_downloader.json")
 
 ACCENT = ("#E53935", "#EF5350")
