@@ -18,7 +18,7 @@ import urllib.request
 
 from yt_dlp.utils import DownloadCancelled
 
-from core import AUDIO_FORMATS, QUALITIES, VIDEO_FORMATS, DownloadOptions, download, get_info
+from core import AUDIO_FORMATS, QUALITIES, VIDEO_FORMATS, DownloadOptions, download, get_entries, get_info
 from i18n import LANGUAGES, T, system_language
 
 try:
@@ -95,8 +95,9 @@ def run_job(job: dict, opts: DownloadOptions):
                     job["speed"] = (d.get("_speed_str") or "").strip()
                     job["eta"] = (d.get("_eta_str") or "").strip()
                     job["file"] = os.path.basename(d.get("filename", ""))
-                    if info.get("playlist_index"):
-                        job["item"] = f'{info.get("playlist_index")}/{info.get("n_entries") or "?"}'
+                    pos = info.get("playlist_autonumber") or info.get("playlist_index")
+                    if pos:
+                        job["item"] = f'{pos}/{info.get("n_entries") or "?"}'
                     if info.get("title") and not job.get("title_fixed"):
                         job["title"] = info["title"]
             elif d["status"] == "finished":
@@ -238,6 +239,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"title": info.get("title") or p["url"], "kind": kind,
                                    "count": info.get("playlist_count"), "duration": info.get("duration_string"),
                                    "uploader": info.get("uploader") or info.get("channel"), "thumb": thumb})
+            if path == "/api/entries":
+                start = max(1, int(p.get("start") or 1))
+                count = min(500, max(1, int(p.get("count") or 100)))
+                return self._json(get_entries(p["url"], start, count))
             if path == "/api/download":
                 if not (p.get("url") or "").strip():
                     return self._json({"error": "url"}, 400)

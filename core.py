@@ -90,7 +90,7 @@ def normalize_url(url: str) -> str:
 
 
 def _base_opts() -> dict:
-    opts: dict = {}
+    opts: dict = {"color": {"stdout": "no_color", "stderr": "no_color"}}  # hafatra tsy misy code couleur
     d = deno_path()
     if d:
         opts["js_runtimes"] = {"deno": {"path": d}}
@@ -208,6 +208,39 @@ def get_info(url: str) -> dict:
             raise
     with yt_dlp.YoutubeDL({**opts, **FALLBACK}) as ydl:
         return ydl.extract_info(url, download=False) or {}
+
+
+def get_entries(url: str, start: int = 1, count: int = 100) -> dict:
+    """Lisitry ny video ao anaty playlist/chaîne, isaky ny ampahany (start = 1, 101, 201...)."""
+    opts = {"quiet": True, "no_warnings": True, "extract_flat": "in_playlist", "skip_download": True,
+            "playliststart": start, "playlistend": start + count - 1, **_base_opts()}
+    url = normalize_url(url)
+
+    def run(o):
+        with yt_dlp.YoutubeDL(o) as ydl:
+            return ydl.extract_info(url, download=False) or {}
+
+    try:
+        info = run(opts)
+    except yt_dlp.utils.DownloadError as e:
+        if not _is_bot_error(str(e)):
+            raise
+        info = run({**opts, **FALLBACK})
+    out = []
+    for i, e in enumerate(info.get("entries") or []):
+        if not e:
+            continue
+        thumbs = e.get("thumbnails") or []
+        thumb = e.get("thumbnail") or (thumbs[0].get("url") if thumbs else None)
+        dur = e.get("duration")
+        out.append({
+            "index": e.get("playlist_index") or start + i,
+            "id": e.get("id"),
+            "title": e.get("title") or e.get("id") or "?",
+            "duration": int(dur) if isinstance(dur, (int, float)) else None,
+            "thumb": thumb,
+        })
+    return {"entries": out, "total": info.get("playlist_count"), "more": len(out) >= count}
 
 
 class _BotWatch:

@@ -10,6 +10,9 @@ Miorina amin'ny [yt-dlp](https://github.com/yt-dlp/yt-dlp).
 ## Ny azony atao
 
 - Video tokana, playlist manontolo, na video voafidy ao anaty playlist (oh: `1-10,15`)
+- **Fisafidianana video**: rehefa vita ny analyse dia miseho ny lisitry ny video rehetra (sary, lohateny, faharetany). Afaka mamaritra ianao: Rehetra / Tsy misy / Avadiho, ny *N voalohany*, ny *N farany*, na *manomboka amin'ny… hatramin'ny…*. Misy koa fikarohana amin'ny lohateny sy fanavahana (lohateny, faharetany).
+
+  ![Fisafidianana video](docs/screenshot-picker.jpg)
 - Kalitao: 144p, 240p, 360p, 480p, 720p, 1080p, 2K, 4K, 8K, na Best
 - Audio fotsiny: MP3 320 kbps na M4A
 - Format: MP4, MKV, WEBM
