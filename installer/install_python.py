@@ -62,8 +62,15 @@ def main():
                 shutil.copyfileobj(src, out)
     with open(os.path.join(TARGET, "version.py"), "w", encoding="utf-8") as f:
         f.write(f'VERSION = "{tag.lstrip("v")}"\n')
-    with open(os.path.join(TARGET, ".launcher.json"), "w", encoding="utf-8") as f:
-        json.dump({"version": tag}, f)
+    state_file = os.path.join(TARGET, ".launcher.json")
+    try:
+        state = json.load(open(state_file, encoding="utf-8"))
+    except Exception:
+        state = {}
+    state["version"] = tag
+    state.setdefault("ytdlp_checked", __import__("time").time())  # vao napetraka: efa vaovao
+    with open(state_file, "w", encoding="utf-8") as f:
+        json.dump(state, f)
     print(f"✓ {tag} → {TARGET}")
 
     print("→ Dépendances…")

@@ -88,25 +88,137 @@ def update_code(state):
     save_state(state)
 
 
+LOCK = os.path.join(HERE, ".updating")
+ERROR_LOG = os.path.join(HERE, "error.log")
+
+
+def pid_alive(pid: int) -> bool:
+    if sys.platform.startswith("win"):
+        import ctypes
+
+        h = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        code = ctypes.c_ulong()
+        ctypes.windll.kernel32.GetExitCodeProcess(h, ctypes.byref(code))
+        ctypes.windll.kernel32.CloseHandle(h)
+        return code.value == 259  # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def wait_previous_update(timeout=180):
+    """Raha mbola misy fanavaozana yt-dlp mandeha (app nakatona an-keriny), andrasana ho vita."""
+    try:
+        pid = int(open(LOCK).read().strip())
+    except Exception:
+        return
+    end = time.time() + timeout
+    while pid_alive(pid) and time.time() < end:
+        time.sleep(1)
+    try:
+        os.remove(LOCK)
+    except OSError:
+        pass
+
+
 def update_ytdlp(state):
     if time.time() - state.get("ytdlp_checked", 0) < 7 * 86400:
         return
-    pip_install("-U", "yt-dlp[default]", "deno")
+    p = subprocess.Popen([console_python(), "-m", "pip", "install", "-q", "--disable-pip-version-check",
+                          "-U", "yt-dlp[default]", "deno"], cwd=HERE, creationflags=NO_WINDOW)
+    with open(LOCK, "w") as f:
+        f.write(str(p.pid))
+    p.wait()
+    try:
+        os.remove(LOCK)
+    except OSError:
+        pass
     state["ytdlp_checked"] = time.time()
     save_state(state)
 
 
+def show_message(title, text):
+    try:
+        import tkinter as tk
+        from tkinter import messagebox
+
+        r = tk.Tk()
+        r.withdraw()
+        messagebox.showerror(title, text)
+        r.destroy()
+    except Exception:
+        pass
+
+
+def repair_window(fn):
+    """Varavarankely kely 'Réparation…' raha mbola manamboatra ny bibliothèque."""
+    import tkinter as tk
+
+    r = tk.Tk()
+    r.title("Mada Video Downloader")
+    r.geometry("380x110")
+    r.resizable(False, False)
+    tk.Label(r, text="Réparation / mise à jour des composants…\nVeuillez patienter.", font=("Segoe UI", 11)).pack(expand=True)
+    t = threading.Thread(target=fn, daemon=True)
+    t.start()
+
+    def check():
+        if t.is_alive():
+            r.after(300, check)
+        else:
+            r.destroy()
+
+    r.after(300, check)
+    r.mainloop()
+
+
+def start_app():
+    import app
+
+    app.App().mainloop()
+
+
 def main():
+    sys.path.insert(0, HERE)
+    os.chdir(HERE)
+    wait_previous_update()
     state = load_state()
     try:
         update_code(state)
     except Exception:
         pass  # tsy misy internet: alefa ihany ny version efa misy
-    threading.Thread(target=lambda: update_ytdlp(state), daemon=True).start()
-    sys.path.insert(0, HERE)
-    os.chdir(HERE)
-    import app
-    app.App().mainloop()
+    try:
+        import app  # noqa: F401  (manamarina fa tsy simba ny bibliothèque)
+        import yt_dlp
+
+        yt_dlp.YoutubeDL  # noqa: B018  (tsy maintsy misy: raha tsy izany, simba ny yt-dlp)
+    except Exception:
+        # bibliothèque simba na tsy feno: amboarina ho azy
+        repair_window(lambda: pip_install("--force-reinstall", "--no-deps", "yt-dlp[default]")
+                      or pip_install("-r", "requirements.txt"))
+        for m in [k for k in sys.modules if k in ("app", "core", "updater", "i18n") or k.startswith("yt_dlp")]:
+            del sys.modules[m]
+    # fanavaozana yt-dlp (indray mandeha isan-kerinandro) ALOHA ny hanokafana ny app,
+    # mba tsy hisy fanavaozana mandritra ny téléchargement
+    if time.time() - state.get("ytdlp_checked", 0) >= 7 * 86400:
+        repair_window(lambda: update_ytdlp(state))
+        for m in [k for k in sys.modules if k.startswith("yt_dlp") or k in ("app", "core")]:
+            del sys.modules[m]
+    try:
+        start_app()
+    except Exception:
+        import traceback
+
+        err = traceback.format_exc()
+        with open(ERROR_LOG, "w", encoding="utf-8") as f:
+            f.write(err)
+        show_message("Mada Video Downloader",
+                     "Impossible de démarrer l'application.\n\n" + err.strip().splitlines()[-1] +
+                     f"\n\nDétails : {ERROR_LOG}")
 
 
 if __name__ == "__main__":

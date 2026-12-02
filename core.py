@@ -186,7 +186,9 @@ def build_ydl_opts(
 
 def get_info(url: str) -> dict:
     """Maka ny mombamomba ny video/playlist tsy mitelecharge."""
-    opts = {"quiet": True, "extract_flat": "in_playlist", "skip_download": True, **_base_opts()}
+    # haingana: tsy jerena daholo ny video an'arivony ao anaty chaîne/playlist
+    opts = {"quiet": True, "extract_flat": "in_playlist", "skip_download": True,
+            "playlistend": 1, "lazy_playlist": True, **_base_opts()}
     with yt_dlp.YoutubeDL(opts) as ydl:
         return ydl.extract_info(normalize_url(url), download=False) or {}
 

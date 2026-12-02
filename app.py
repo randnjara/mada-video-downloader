@@ -66,6 +66,7 @@ class App(ctk.CTk):
         self.q = queue.Queue()
         self.worker = None
         self.cancel_flag = threading.Event()
+        self.analyze_token = 0
         self.thumb_img = None
         self.info_text = ""
 
@@ -324,14 +325,21 @@ class App(ctk.CTk):
         url = self.v_url.get().strip()
         if not url:
             return
+        self.analyze_token += 1
+        token = self.analyze_token
         self._set_status("analyzing")
+        self.cancel_btn.configure(state="normal")
+
+        def put(*msg):
+            if token == self.analyze_token:  # tsy asehoy raha efa nofoanana
+                self.q.put(msg)
 
         def run():
             try:
                 info = get_info(url)
                 if info.get("_type") == "playlist":
                     entries = list(info.get("entries") or [])
-                    meta = ("playlist", len(entries))
+                    meta = ("playlist", info.get("playlist_count") or "?")
                     thumbs = info.get("thumbnails") or (entries[0].get("thumbnails") if entries else None) or []
                 else:
                     meta = ("video", info.get("duration_string") or "?")
@@ -342,11 +350,12 @@ class App(ctk.CTk):
                     req = urllib.request.Request(thumb_url, headers={"User-Agent": "Mozilla/5.0"})
                     with urllib.request.urlopen(req, timeout=10) as r:
                         img = Image.open(io.BytesIO(r.read())).convert("RGB")
-                self.q.put(("info", info.get("title") or url, meta, img))
-                self.q.put(("status", "ready"))
+                put("info", info.get("title") or url, meta, img)
+                put("status", "ready")
             except Exception as e:
-                self.q.put(("log", f"✗ {e}"))
-                self.q.put(("status", "error"))
+                put("log", f"✗ {e}")
+                put("status", "error")
+            put("analyzed")
 
         threading.Thread(target=run, daemon=True).start()
 
@@ -354,7 +363,11 @@ class App(ctk.CTk):
         self.info_text = title
         self.info_title.configure(text=title)
         kind, val = meta
-        self.info_meta.configure(text=self.t("playlist_info", n=val) if kind == "playlist" else self.t("video_info", d=val))
+        if kind == "playlist":
+            text = self.t("playlist_info", n=val) if val != "?" else self.t("playlist_info", n=0).split(" · ")[0]
+        else:
+            text = self.t("video_info", d=val)
+        self.info_meta.configure(text=text)
         if img is not None:
             img.thumbnail((256, 144))
             self.thumb_img = ctk.CTkImage(light_image=img, dark_image=img, size=(128, int(128 * img.height / img.width)))
@@ -417,7 +430,12 @@ class App(ctk.CTk):
         self.worker.start()
 
     def _cancel(self):
-        self.cancel_flag.set()
+        if self.worker and self.worker.is_alive():
+            self.cancel_flag.set()  # mijanona ny téléchargement
+        else:
+            self.analyze_token += 1  # foanana ny analyse
+            self._set_status("cancelled")
+            self._set_busy(False)
 
     # ------------------------------------------------------------------ mise à jour
     def _check_update(self):
@@ -454,6 +472,8 @@ class App(ctk.CTk):
                     self._set_status(msg[1])
                 elif kind == "info":
                     self._show_info(*msg[1:])
+                elif kind == "analyzed":
+                    self._set_busy(bool(self.worker and self.worker.is_alive()))
                 elif kind == "progress":
                     self.progress_value = msg[1]
                     self.progress.set(msg[1])
