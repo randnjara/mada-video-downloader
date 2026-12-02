@@ -184,13 +184,55 @@ def build_ydl_opts(
     return ydl_opts
 
 
+# Rehefa manakana ny YouTube ("Sign in to confirm you're not a bot"), andramana amin'ny fomba hafa
+FALLBACK = {"extractor_args": {"youtube": {"player_client": ["android_vr", "default"]}}}
+BOT_MARKERS = ("confirm you", "not a bot", "page needs to be reloaded")
+
+
+def _is_bot_error(text: str) -> bool:
+    t = (text or "").lower()
+    return any(m in t for m in BOT_MARKERS)
+
+
 def get_info(url: str) -> dict:
     """Maka ny mombamomba ny video/playlist tsy mitelecharge."""
     # haingana: tsy jerena daholo ny video an'arivony ao anaty chaîne/playlist
-    opts = {"quiet": True, "extract_flat": "in_playlist", "skip_download": True,
+    opts = {"quiet": True, "no_warnings": True, "extract_flat": "in_playlist", "skip_download": True,
             "playlistend": 1, "lazy_playlist": True, **_base_opts()}
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        return ydl.extract_info(normalize_url(url), download=False) or {}
+    url = normalize_url(url)
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            return ydl.extract_info(url, download=False) or {}
+    except yt_dlp.utils.DownloadError as e:
+        if not _is_bot_error(str(e)):
+            raise
+    with yt_dlp.YoutubeDL({**opts, **FALLBACK}) as ydl:
+        return ydl.extract_info(url, download=False) or {}
+
+
+class _BotWatch:
+    """Logger mpanelanelana: mitazona ny hafatra ary mahatsikaritra ny fanakanana YouTube."""
+
+    def __init__(self, inner):
+        self.inner, self.bot = inner, False
+
+    def _fwd(self, name, msg):
+        if _is_bot_error(msg):
+            self.bot = True
+        if self.inner is not None:
+            getattr(self.inner, name)(msg)
+
+    def debug(self, msg):
+        self._fwd("debug", msg)
+
+    def info(self, msg):
+        self._fwd("info", msg)
+
+    def warning(self, msg):
+        self._fwd("warning", msg)
+
+    def error(self, msg):
+        self._fwd("error", msg)
 
 
 def download(
@@ -198,5 +240,16 @@ def download(
     progress_hook: Optional[Callable[[dict], None]] = None,
     logger=None,
 ) -> int:
-    with yt_dlp.YoutubeDL(build_ydl_opts(opts, progress_hook, logger)) as ydl:
-        return ydl.download([normalize_url(opts.url)])
+    url = normalize_url(opts.url)
+    watch = _BotWatch(logger)
+    with yt_dlp.YoutubeDL(build_ydl_opts(opts, progress_hook, watch)) as ydl:
+        code = ydl.download([url])
+    if code != 0 and watch.bot:
+        # fanandramana faharoa: tsy averina ireo efa tafidina (efa misy ilay fichier)
+        if logger is not None:
+            logger.info("↻ YouTube a demandé une vérification — nouvel essai avec une autre méthode…")
+        ydl_opts = build_ydl_opts(opts, progress_hook, logger)
+        ydl_opts.update(FALLBACK)
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            code = ydl.download([url])
+    return code
