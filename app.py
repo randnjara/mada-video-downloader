@@ -7,6 +7,7 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+import updater
 from core import AUDIO_FORMATS, QUALITIES, VIDEO_FORMATS, DownloadOptions, download, get_info
 
 APP_NAME = "Mada Video Downloader"
@@ -33,13 +34,39 @@ class Logger:
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title(APP_NAME)
+        self.title(f"{APP_NAME}  v{updater.VERSION}")
         self.geometry("760x560")
         self.minsize(640, 480)
         self.q = queue.Queue()
         self.worker = None
         self._build()
         self.after(100, self._poll)
+        threading.Thread(target=self._check_update, daemon=True).start()
+
+    # ---------- fanavaozana ho azy ----------
+    def _check_update(self):
+        try:
+            rel = updater.check()
+            if rel:
+                self.q.put(("update", rel))
+        except Exception:
+            pass  # tsy misy internet: tsy maninona
+
+    def _offer_update(self, rel):
+        tag = rel.get("tag_name", "")
+        if not messagebox.askyesno(APP_NAME, f"Misy version vaovao {tag}.\nHavaozina izao ve?"):
+            return
+        self.status.set("Maka ny version vaovao…")
+
+        def run():
+            try:
+                quit_now = updater.install(rel, lambda p: self.q.put(("progress", p, f"Fanavaozana {p:4.0f}%")))
+                if quit_now:
+                    self.q.put(("quit",))
+            except Exception as e:
+                self.q.put(("log", f"✗ Fanavaozana: {e}"))
+
+        threading.Thread(target=run, daemon=True).start()
 
     # ---------- UI ----------
     def _build(self):
@@ -216,6 +243,11 @@ class App(tk.Tk):
                 elif kind == "progress":
                     self.progress["value"] = msg[1]
                     self.status.set(msg[2])
+                elif kind == "update":
+                    self._offer_update(msg[1])
+                elif kind == "quit":
+                    self.destroy()
+                    return
                 elif kind == "done":
                     self.btn.configure(state="normal")
                     self.progress["value"] = 100 if msg[1] == 0 else self.progress["value"]

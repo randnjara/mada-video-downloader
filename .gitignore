@@ -8,3 +8,4 @@ venv/
 downloads/
 *.part
 *.ytdl
+version.py
