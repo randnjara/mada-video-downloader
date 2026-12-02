@@ -182,9 +182,31 @@ def start_app():
     app.App().mainloop()
 
 
+def setup_log():
+    """pythonw (raccourci) tsy manana console: alefa any amin'ny app.log ny hafatra rehetra."""
+    if sys.stdout is None or sys.stderr is None:
+        path = os.path.join(HERE, "app.log")
+        try:
+            if os.path.getsize(path) > 2_000_000:
+                os.replace(path, path + ".old")
+        except OSError:
+            pass
+        f = open(path, "a", encoding="utf-8", buffering=1)
+        sys.stdout = sys.stdout or f
+        sys.stderr = sys.stderr or f
+        f.write(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')} start =====\n")
+        try:
+            import faulthandler
+
+            faulthandler.enable(f)
+        except Exception:
+            pass
+
+
 def main():
     sys.path.insert(0, HERE)
     os.chdir(HERE)
+    setup_log()
     wait_previous_update()
     state = load_state()
     try:
