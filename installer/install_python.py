@@ -105,6 +105,18 @@ foreach ($dir in $targets) {{
     subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps], check=True)
     print("✓ Raccourcis : Bureau + menu Démarrer")
 
+    # Lien mada://start : la page "Démarrer" de l'app installée dans Chrome relance le service
+    import winreg
+    base = r"Software\Classes\mada"
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, base) as k:
+        winreg.SetValueEx(k, None, 0, winreg.REG_SZ, "URL:Mada Video Downloader")
+        winreg.SetValueEx(k, "URL Protocol", 0, winreg.REG_SZ, "")
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, base + r"\DefaultIcon") as k:
+        winreg.SetValueEx(k, None, 0, winreg.REG_SZ, ico)
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, base + r"\shell\open\command") as k:
+        winreg.SetValueEx(k, None, 0, winreg.REG_SZ, f'"{pythonw}" "{launcher}" --no-browser "%1"')
+    print("✓ Lien mada:// (démarrage depuis l'app Chrome)")
+
 
 if __name__ == "__main__":
     main()

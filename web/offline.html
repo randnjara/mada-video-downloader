@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mada Video Downloader</title>
+<link rel="icon" href="icon-192.png">
+<style>
+  :root { --bg:#F4F5F7; --card:#FFFFFF; --border:#E3E5E8; --text:#111827; --muted:#6B7280; --accent:#E53935; --accent-h:#C62828; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#121317; --card:#1C1E24; --border:#2A2D35; --text:#F3F4F6; --muted:#9CA3AF; --accent:#EF5350; --accent-h:#E53935; } }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font:15px/1.5 "Segoe UI", system-ui, sans-serif; }
+  .wrap { min-height:100%; display:grid; place-items:center; padding:24px 16px; }
+  .card { width:100%; max-width:440px; background:var(--card); border:1px solid var(--border); border-radius:18px; padding:28px 24px; text-align:center; }
+  img { width:64px; height:64px; border-radius:16px; }
+  h1 { font-size:20px; margin:14px 0 6px; }
+  p { color:var(--muted); margin:6px 0; }
+  button { margin-top:18px; width:100%; height:52px; border:0; border-radius:14px; background:var(--accent); color:#fff;
+    font:600 17px "Segoe UI", system-ui, sans-serif; cursor:pointer; }
+  button:hover { background:var(--accent-h); }
+  .spin { display:inline-block; width:16px; height:16px; border:2px solid var(--muted); border-top-color:transparent; border-radius:50%;
+    animation:sp .8s linear infinite; vertical-align:-3px; margin-right:8px; }
+  @keyframes sp { to { transform:rotate(360deg); } }
+  .small { font-size:12.5px; margin-top:16px; }
+</style>
+</head>
+<body>
+<div class="wrap"><div class="card">
+  <img src="icon-192.png" alt="">
+  <h1>Mada Video Downloader</h1>
+  <p id="msg">Le service n'est pas démarré.<br>Tsy mbola alefa ny service.</p>
+  <button id="go">▶&nbsp; Démarrer / Alefaso</button>
+  <p class="small" id="wait"><span class="spin"></span>En attente du service…</p>
+  <p class="small">Si Chrome demande « Ouvrir Mada Video Downloader ? », cliquez sur <b>Ouvrir</b>
+    (cochez « Toujours autoriser » pour ne plus le voir).</p>
+</div></div>
+<script>
+  // Lance le service via le lien mada:// enregistré par l'installation
+  function start() { location.href = "mada://start"; }
+  document.getElementById("go").onclick = start;
+  async function ping() {
+    try {
+      const r = await fetch("/api/ping", { cache: "no-store" });
+      if (r.ok && (await r.json()).app === "mada") { location.replace("/"); return; }
+    } catch (e) {}
+    setTimeout(ping, 1000);
+  }
+  ping();
+  // un essai automatique au chargement (Chrome peut demander confirmation)
+  setTimeout(start, 400);
+</script>
+</body>
+</html>

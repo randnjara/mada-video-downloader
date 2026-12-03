@@ -251,3 +251,18 @@ _PICK = {
 }
 for _k, _v in _PICK.items():
     T[_k].update(_v)
+
+_URLMSG = {
+    "en": "This is not a link. Paste the address of a video or playlist (https://…).",
+    "fr": "Ce n'est pas un lien. Collez l'adresse d'une vidéo ou d'une playlist (https://…).",
+    "mg": "Tsy rohy io. Apetaho ny adiresin'ny video na playlist (https://…).",
+    "es": "Esto no es un enlace. Pega la dirección de un vídeo o lista (https://…).",
+    "pt": "Isto não é um link. Cole o endereço de um vídeo ou playlist (https://…).",
+    "de": "Das ist kein Link. Füge die Adresse eines Videos oder einer Playlist ein (https://…).",
+    "it": "Questo non è un link. Incolla l'indirizzo di un video o di una playlist (https://…).",
+    "ru": "Это не ссылка. Вставьте адрес видео или плейлиста (https://…).",
+    "zh": "这不是链接。请粘贴视频或播放列表的地址（https://…）。",
+    "ja": "リンクではありません。動画またはプレイリストのアドレス（https://…）を貼り付けてください。",
+}
+for _k, _v in _URLMSG.items():
+    T[_k]["not_url"] = _v

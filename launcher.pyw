@@ -185,7 +185,9 @@ def start_app():
     # endrika vaovao: pejy web ao amin'ny Chrome/Edge (toy ny MeTube)
     import web_server
 
-    web_server.main(open_browser=True)
+    # mada://start (avy amin ny pejy "Démarrer") na --no-browser: service ihany, tsy misokatra varavarankely vaovao
+    no_browser = "--no-browser" in sys.argv or any(a.lower().startswith("mada:") for a in sys.argv[1:])
+    web_server.main(open_browser=not no_browser)
 
 
 def setup_log():

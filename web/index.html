@@ -250,9 +250,25 @@ function fillFormats() {
   document.querySelectorAll("#mode button").forEach(b => b.classList.toggle("on", b.dataset.v === MODE));
 }
 
+// ------------------------------------------------------------ lien
+function extractUrl(text) {
+  const s = (text || "").trim();
+  const m = s.match(/https?:\/\/[^\s"'<>]+/i);
+  if (m) return m[0].replace(/[.,;:!?)\]]+$/, "");
+  if (s && !/\s/.test(s) && /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(s)) return "https://" + s;
+  return null;
+}
+function readUrl() {
+  const raw = $("#url").value, url = extractUrl(raw);
+  if (!raw.trim()) { setStatus(t("enter_url"), true); $("#url").focus(); return null; }
+  if (!url) { setStatus(t("not_url"), true); $("#url").select(); return null; }
+  if (url !== raw.trim()) $("#url").value = url;
+  return url;
+}
+
 async function analyze() {
-  const url = $("#url").value.trim();
-  if (!url) { setStatus(t("enter_url"), true); $("#url").focus(); return; }
+  const url = readUrl();
+  if (!url) return;
   $("#analyze").disabled = true; setStatus(t("analyzing"));
   try {
     const i = await api("/api/info", { url });
@@ -378,8 +394,8 @@ $("#loadMore").onclick = () => loadPage();
 $("#loadAll").onclick = () => loadAll();
 
 async function startDownload() {
-  const url = $("#url").value.trim();
-  if (!url) { setStatus(t("enter_url"), true); $("#url").focus(); return; }
+  const url = readUrl();
+  if (!url) return;
   const same = LAST_INFO && LAST_INFO.url === url;
   const usePicker = PK.active && PK.url === url;
   if (usePicker && selCount() === 0) { setStatus(t("sel_none_error"), true); return; }
