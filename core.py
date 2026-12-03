@@ -243,6 +243,25 @@ def get_entries(url: str, start: int = 1, count: int = 100) -> dict:
     return {"entries": out, "total": info.get("playlist_count"), "more": len(out) >= count}
 
 
+def flat_map(url: str, items: str = "") -> dict:
+    """{id: {index, title, url}} ho an'ny video ao anaty playlist (amin'ny laharana voafidy)."""
+    opts = {"quiet": True, "no_warnings": True, "extract_flat": "in_playlist", "skip_download": True,
+            "ignoreerrors": True, **_base_opts()}
+    if items:
+        opts["playlist_items"] = items
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(normalize_url(url), download=False) or {}
+    entries = info.get("entries")
+    # yt-dlp mamerina ny laharana tena izy ao amin'ny "requested_entries" (oh: [5, 8])
+    requested = info.get("requested_entries") or []
+    out = {}
+    for i, e in enumerate(entries or [info]):
+        if e and e.get("id"):
+            idx = e.get("playlist_index") or (requested[i] if i < len(requested) else (i + 1 if entries else None))
+            out[e["id"]] = {"index": idx, "title": e.get("title"), "url": e.get("url") or e.get("webpage_url")}
+    return out
+
+
 class _BotWatch:
     """Logger mpanelanelana: mitazona ny hafatra ary mahatsikaritra ny fanakanana YouTube."""
 

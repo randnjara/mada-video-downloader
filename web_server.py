@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -18,7 +19,7 @@ import urllib.request
 
 from yt_dlp.utils import DownloadCancelled
 
-from core import AUDIO_FORMATS, QUALITIES, VIDEO_FORMATS, DownloadOptions, download, get_entries, get_info
+from core import AUDIO_FORMATS, QUALITIES, VIDEO_FORMATS, DownloadOptions, download, flat_map, get_entries, get_info
 from i18n import LANGUAGES, T, system_language
 
 try:
@@ -73,6 +74,79 @@ class JobLogger:
         self._add("✗ " + msg)
         with jobs_lock:
             self.job["error"] = msg
+            m = ERR_RE.search(msg)
+            if m:
+                extractor, vid, reason = m.group(1), m.group(2), m.group(3).strip()
+                if vid not in self.job["done_ids"]:
+                    seen = self.job["seen"].get(vid, {})
+                    self.job["failed"][vid] = {"id": vid, "extractor": extractor, "reason": reason,
+                                               "kind": classify_error(reason), "index": seen.get("index"),
+                                               "title": seen.get("title"), "url": seen.get("url")}
+
+
+# "ERROR: [youtube] T4HbYf_oY4s: Private video. ..."
+ERR_RE = re.compile(r"\[([\w:]+)\]\s+([A-Za-z0-9_-]{5,})\s*:\s*(.+)")
+
+
+def classify_error(reason: str) -> str:
+    r = reason.lower()
+    if "private video" in r:
+        return "private"
+    if "not a bot" in r or "confirm you" in r or "page needs to be reloaded" in r:
+        return "bot"
+    if "sign in to confirm your age" in r or "age-restricted" in r or "inappropriate" in r:
+        return "age"
+    if "copyright" in r:
+        return "copyright"
+    if "not available in your country" in r or "geo" in r and "restrict" in r:
+        return "geo"
+    if "members-only" in r or "join this channel" in r:
+        return "members"
+    if "premiere" in r or "live event will begin" in r or "is upcoming" in r:
+        return "upcoming"
+    if "unavailable" in r or "removed" in r or "terminated" in r or "does not exist" in r:
+        return "unavailable"
+    if "timed out" in r or "connection" in r or "network" in r or "http error 5" in r:
+        return "network"
+    return "other"
+
+
+def compress(nums) -> str:
+    a = sorted(set(int(n) for n in nums))
+    out, i = [], 0
+    while i < len(a):
+        j = i
+        while j + 1 < len(a) and a[j + 1] == a[j] + 1:
+            j += 1
+        out.append(str(a[i]) if i == j else f"{a[i]}-{a[j]}")
+        i = j + 1
+    return ",".join(out)
+
+
+def video_url(item: dict) -> str | None:
+    if item.get("url"):
+        return item["url"]
+    if (item.get("extractor") or "").lower().startswith("youtube"):
+        return f"https://www.youtube.com/watch?v={item['id']}"
+    return None
+
+
+def resolve_failed(job: dict, opts: DownloadOptions):
+    """Mameno ny laharana sy lohatenin'ireo video tsy tafidina (video privée tsy mahazo lohateny)."""
+    missing = [f for f in job["failed"].values() if f.get("index") is None or not f.get("title")]
+    if not missing:
+        return
+    try:
+        mapping = flat_map(opts.url, opts.playlist_items)
+    except Exception:  # noqa: BLE001
+        return
+    with jobs_lock:
+        for f in job["failed"].values():
+            m = mapping.get(f["id"])
+            if m:
+                f["index"] = f.get("index") or m.get("index")
+                f["title"] = f.get("title") or m.get("title")
+                f["url"] = f.get("url") or m.get("url")
 
 
 def run_job(job: dict, opts: DownloadOptions):
@@ -91,6 +165,9 @@ def run_job(job: dict, opts: DownloadOptions):
                 done = d.get("downloaded_bytes") or 0
                 info = d.get("info_dict") or {}
                 with jobs_lock:
+                    if info.get("id") and info["id"] not in job["seen"]:
+                        job["seen"][info["id"]] = {"index": info.get("playlist_index"), "title": info.get("title"),
+                                                   "url": info.get("webpage_url")}
                     job["progress"] = round(done * 100 / total, 1) if total else job["progress"]
                     job["speed"] = (d.get("_speed_str") or "").strip()
                     job["eta"] = (d.get("_eta_str") or "").strip()
@@ -101,13 +178,22 @@ def run_job(job: dict, opts: DownloadOptions):
                     if info.get("title") and not job.get("title_fixed"):
                         job["title"] = info["title"]
             elif d["status"] == "finished":
+                info = d.get("info_dict") or {}
                 with jobs_lock:
                     job["done_files"] += 1
+                    if info.get("id"):
+                        job["done_ids"].add(info["id"])
+                        job["failed"].pop(info["id"], None)  # nety tamin'ny fanandramana faharoa
                     job["progress"] = 100
 
         try:
             code = download(opts, hook, JobLogger(job))
-            job["status"] = "done" if code == 0 else "partial"
+            if job["failed"]:
+                resolve_failed(job, opts)
+            if code == 0 and not job["failed"]:
+                job["status"] = "done"
+            else:
+                job["status"] = "partial" if job["done_ids"] else "error"
         except DownloadCancelled:
             job["status"] = "cancelled"
         except Exception as e:  # noqa: BLE001
@@ -135,15 +221,45 @@ def start_job(p: dict) -> dict:
            "title_fixed": bool(p.get("title")), "thumb": p.get("thumb"), "mode": "audio" if audio else "video",
            "quality": opts.quality, "format": fmt, "dir": opts.output_dir, "status": "queued", "progress": 0,
            "speed": "", "eta": "", "file": "", "item": "", "done_files": 0, "error": "", "log": [],
-           "cancel": False, "created": time.time()}
+           "cancel": False, "created": time.time(), "params": dict(p), "seen": {}, "done_ids": set(), "failed": {},
+           "retry_of": p.get("retry_of")}
     with jobs_lock:
         jobs[job["id"]] = job
     threading.Thread(target=run_job, args=(job, opts), daemon=True).start()
     return job
 
 
+def retry_job(job: dict, only: str | None = None) -> list[dict]:
+    """Mamerina ireo video tsy tafidina (na iray ihany)."""
+    failed = [f for f in job["failed"].values() if not only or f["id"] == only]
+    if not failed:
+        return []
+    base = dict(job["params"])
+    base["retry_of"] = job["id"]
+    with_index = [f for f in failed if f.get("index")]
+    created = []
+    if with_index and not base.get("single"):
+        p = dict(base, items=compress(f["index"] for f in with_index))
+        p["title"] = (with_index[0].get("title") if len(with_index) == 1 else job["title"]) or job["title"]
+        created.append(start_job(p))
+    for f in failed:
+        if f in with_index and not base.get("single"):
+            continue
+        url = video_url(f) or (job["url"] if base.get("single") or len(failed) == 1 else None)
+        if url:
+            created.append(start_job(dict(base, url=url, items="", single=True, title=f.get("title") or "")))
+    # tsy aseho intsony ho "tsy tafidina" ireo naverina
+    with jobs_lock:
+        for f in failed:
+            f["retried"] = True
+    return created
+
+
 def public(job: dict) -> dict:
-    return {k: v for k, v in job.items() if k not in ("cancel",)}
+    out = {k: v for k, v in job.items() if k not in ("cancel", "params", "seen", "done_ids", "failed")}
+    out["done_count"] = len(job["done_ids"])
+    out["failed"] = sorted(job["failed"].values(), key=lambda f: (f.get("index") is None, f.get("index") or 0))
+    return out
 
 
 # ---------------------------------------------------------------- dossier
@@ -247,6 +363,12 @@ class Handler(BaseHTTPRequestHandler):
                 if not (p.get("url") or "").strip():
                     return self._json({"error": "url"}, 400)
                 return self._json(public(start_job(p)))
+            if path == "/api/retry":
+                with jobs_lock:
+                    j = jobs.get(p.get("id"))
+                if not j:
+                    return self._json({"error": "job"}, 404)
+                return self._json([public(x) for x in retry_job(j, p.get("video"))])
             if path == "/api/cancel":
                 with jobs_lock:
                     j = jobs.get(p.get("id"))

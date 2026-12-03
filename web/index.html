@@ -87,6 +87,20 @@
   .job .acts button { height:34px; padding:0 12px; font-size:12.5px; }
   .err-line { color:var(--warn); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .empty { color:var(--muted); text-align:center; padding:26px 10px; }
+  /* vidéos en échec */
+  .fails { margin-top:8px; }
+  .fails-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:12.5px; color:var(--warn); font-weight:600; }
+  .fails-head button { height:28px; padding:0 10px; font-size:12px; }
+  .fails-head .lnk { background:transparent; color:var(--warn); text-decoration:underline; padding:0 4px; }
+  .fails-head .retry { background:var(--warn); color:#fff; }
+  .fail-list { margin-top:6px; border:1px solid var(--border); border-radius:10px; overflow:hidden; }
+  .fail-row { display:flex; align-items:center; gap:10px; padding:6px 10px; font-size:12.5px; border-bottom:1px solid var(--border); background:var(--field); }
+  .fail-row:last-child { border-bottom:0; }
+  .fail-row .n { color:var(--muted); width:40px; text-align:right; flex:none; font-variant-numeric:tabular-nums; }
+  .fail-row .tt { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .fail-row .why { color:var(--warn); flex:none; max-width:45%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .fail-row button { height:26px; padding:0 9px; font-size:12px; flex:none; }
+  .fail-row .done-tag { color:var(--muted); font-size:11.5px; flex:none; }
   /* sélection des vidéos */
   #picker[hidden] { display:none; }
   .pk-head { margin-bottom:10px; }
@@ -416,15 +430,30 @@ function renderJobs(list) {
   window._jobs = list;
   const box = $("#jobs");
   if (!CFG) return;
-  if (!list.length) { box.innerHTML = `<div class="card empty">${esc(t("empty"))}</div>`; return; }
+  if (!list.length) { box.innerHTML = `<div class="card empty">${esc(t("empty"))}</div>`; box._html = ""; return; }
   const label = { queued: t("queued"), downloading: t("downloading"), done: t("done"), partial: t("partial"), error: t("error"), cancelled: t("cancelled") };
-  box.innerHTML = list.map(j => {
+  const html = list.map(j => {
     const active = j.status === "queued" || j.status === "downloading";
     const pct = j.status === "done" ? 100 : (j.progress || 0);
     const details = active
       ? [j.item ? t("item") + " " + j.item : "", j.status === "downloading" ? pct.toFixed(1) + "%" : "", j.speed, j.eta].filter(Boolean).join("  ·  ")
-      : [j.mode === "audio" ? "🎵 " + j.format.toUpperCase() : "🎬 " + j.quality + " · " + j.format.toUpperCase(), j.done_files ? "✓ " + j.done_files : ""].filter(Boolean).join("  ·  ");
-    const err = (j.status === "error" || j.status === "partial") && j.error ? `<div class="err-line" title="${esc(j.error)}">${esc(j.error)}</div>` : "";
+      : [j.mode === "audio" ? "🎵 " + j.format.toUpperCase() : "🎬 " + j.quality + " · " + j.format.toUpperCase(), j.done_count ? "✓ " + j.done_count : ""].filter(Boolean).join("  ·  ");
+    const fails = j.failed || [];
+    let err = "";
+    if (fails.length && !active) {
+      const open = OPEN_FAILS.has(j.id), left = fails.filter(f => !f.retried).length;
+      err = `<div class="fails"><div class="fails-head">⚠ ${esc(t("fail_count", { n: fails.length }))}
+          <button class="lnk" data-toggle="${j.id}">${esc(t(open ? "hide" : "show"))}</button>
+          ${left ? `<button class="retry" data-retry="${j.id}">↻ ${esc(t("retry"))} (${left})</button>` : ""}</div>
+        ${open ? `<div class="fail-list">${fails.map(f => `<div class="fail-row">
+            <span class="n">${f.index ? "#" + f.index : ""}</span>
+            <span class="tt" title="${esc(f.title || f.id)}">${esc(f.title || f.id)}</span>
+            <span class="why" title="${esc(f.reason)}">${esc(t("r_" + f.kind))}</span>
+            ${f.retried ? `<span class="done-tag">↻ ${esc(t("retried"))}</span>` : `<button data-retry="${j.id}" data-video="${esc(f.id)}">↻</button>`}
+          </div>`).join("")}</div>` : ""}</div>`;
+    } else if (j.status === "error" && j.error) {
+      err = `<div class="err-line" title="${esc(j.error)}">${esc(j.error)}</div>`;
+    }
     return `<div class="card job ${j.status}">
       <div class="thumb" style="${j.thumb ? `background-image:url('${esc(j.thumb)}')` : ""}"></div>
       <div class="body">
@@ -436,8 +465,10 @@ function renderJobs(list) {
         ${active ? `<button data-cancel="${j.id}">✕ ${esc(t("cancel"))}</button>` : `<button data-open="${esc(j.dir)}">📁</button>`}
       </div></div>`;
   }).join("");
+  if (box._html !== html) { box.innerHTML = html; box._html = html; }  // tsy averina raha tsy misy niova (tsy very ny clic)
 }
 
+const OPEN_FAILS = new Set();
 let pollTimer = null;
 async function poll() {
   clearTimeout(pollTimer);
@@ -485,6 +516,15 @@ $("#clear").onclick = () => api("/api/clear", {}).then(poll);
 $("#jobs").onclick = (e) => {
   const c = e.target.closest("[data-cancel]"); if (c) api("/api/cancel", { id: c.dataset.cancel }).then(poll);
   const o = e.target.closest("[data-open]"); if (o) api("/api/open-folder", { dir: o.dataset.open });
+  const tg = e.target.closest("[data-toggle]");
+  if (tg) { const id = tg.dataset.toggle; OPEN_FAILS.has(id) ? OPEN_FAILS.delete(id) : OPEN_FAILS.add(id); renderJobs(window._jobs || []); }
+  const rt = e.target.closest("[data-retry]");
+  if (rt) {
+    rt.disabled = true;
+    api("/api/retry", { id: rt.dataset.retry, video: rt.dataset.video || null })
+      .then(() => { setStatus(t("downloading") + "…"); poll(); })
+      .catch(err => setStatus(t("error") + " : " + err.message, true));
+  }
 };
 
 // installation (PWA)

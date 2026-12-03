@@ -266,3 +266,39 @@ _URLMSG = {
 }
 for _k, _v in _URLMSG.items():
     T[_k]["not_url"] = _v
+
+# Vidéos en échec : liste + raisons
+_FAIL = {
+    "en": {"fail_count": "{n} video(s) not downloaded", "show": "Show", "hide": "Hide", "retry": "Retry", "retried": "retried",
+           "r_private": "Private video", "r_unavailable": "Deleted / unavailable", "r_age": "Age-restricted (sign-in needed)", "r_bot": "Blocked by YouTube — retry later",
+           "r_copyright": "Blocked (copyright)", "r_geo": "Not available in your country", "r_members": "Members only", "r_upcoming": "Not released yet", "r_network": "Network problem — retry", "r_other": "Error"},
+    "fr": {"fail_count": "{n} vidéo(s) non téléchargée(s)", "show": "Voir", "hide": "Masquer", "retry": "Réessayer", "retried": "relancée",
+           "r_private": "Vidéo privée", "r_unavailable": "Supprimée / indisponible", "r_age": "Restriction d'âge (connexion requise)", "r_bot": "Bloquée par YouTube — réessayer plus tard",
+           "r_copyright": "Bloquée (droits d'auteur)", "r_geo": "Non disponible dans votre pays", "r_members": "Réservée aux membres", "r_upcoming": "Pas encore publiée", "r_network": "Problème réseau — réessayer", "r_other": "Erreur"},
+    "mg": {"fail_count": "Video {n} tsy tafidina", "show": "Jereo", "hide": "Afeno", "retry": "Avereno", "retried": "naverina",
+           "r_private": "Video privée (miafina)", "r_unavailable": "Voafafa / tsy misy intsony", "r_age": "Voafetra taona (mila miditra)", "r_bot": "Nosakanan'ny YouTube — avereno any aoriana",
+           "r_copyright": "Voasakana (zon'ny mpamorona)", "r_geo": "Tsy azo jerena eto amin'ny firenena", "r_members": "Ho an'ny mpikambana ihany", "r_upcoming": "Mbola tsy navoaka", "r_network": "Olana internet — avereno", "r_other": "Olana"},
+    "es": {"fail_count": "{n} vídeo(s) sin descargar", "show": "Ver", "hide": "Ocultar", "retry": "Reintentar", "retried": "reintentado",
+           "r_private": "Vídeo privado", "r_unavailable": "Eliminado / no disponible", "r_age": "Restricción de edad (requiere sesión)", "r_bot": "Bloqueado por YouTube — reintenta más tarde",
+           "r_copyright": "Bloqueado (derechos de autor)", "r_geo": "No disponible en tu país", "r_members": "Solo miembros", "r_upcoming": "Aún no publicado", "r_network": "Problema de red — reintenta", "r_other": "Error"},
+    "pt": {"fail_count": "{n} vídeo(s) não baixado(s)", "show": "Ver", "hide": "Ocultar", "retry": "Tentar de novo", "retried": "reenviado",
+           "r_private": "Vídeo privado", "r_unavailable": "Removido / indisponível", "r_age": "Restrição de idade (login necessário)", "r_bot": "Bloqueado pelo YouTube — tente mais tarde",
+           "r_copyright": "Bloqueado (direitos autorais)", "r_geo": "Indisponível no seu país", "r_members": "Só para membros", "r_upcoming": "Ainda não publicado", "r_network": "Problema de rede — tente de novo", "r_other": "Erro"},
+    "de": {"fail_count": "{n} Video(s) nicht geladen", "show": "Anzeigen", "hide": "Ausblenden", "retry": "Erneut versuchen", "retried": "erneut gestartet",
+           "r_private": "Privates Video", "r_unavailable": "Gelöscht / nicht verfügbar", "r_age": "Altersbeschränkt (Anmeldung nötig)", "r_bot": "Von YouTube blockiert — später erneut",
+           "r_copyright": "Gesperrt (Urheberrecht)", "r_geo": "In deinem Land nicht verfügbar", "r_members": "Nur für Mitglieder", "r_upcoming": "Noch nicht veröffentlicht", "r_network": "Netzwerkproblem — erneut versuchen", "r_other": "Fehler"},
+    "it": {"fail_count": "{n} video non scaricati", "show": "Mostra", "hide": "Nascondi", "retry": "Riprova", "retried": "riavviato",
+           "r_private": "Video privato", "r_unavailable": "Rimosso / non disponibile", "r_age": "Limite d'età (accesso richiesto)", "r_bot": "Bloccato da YouTube — riprova più tardi",
+           "r_copyright": "Bloccato (copyright)", "r_geo": "Non disponibile nel tuo paese", "r_members": "Solo membri", "r_upcoming": "Non ancora pubblicato", "r_network": "Problema di rete — riprova", "r_other": "Errore"},
+    "ru": {"fail_count": "Не скачано видео: {n}", "show": "Показать", "hide": "Скрыть", "retry": "Повторить", "retried": "перезапущено",
+           "r_private": "Приватное видео", "r_unavailable": "Удалено / недоступно", "r_age": "Ограничение по возрасту (нужен вход)", "r_bot": "Заблокировано YouTube — повторите позже",
+           "r_copyright": "Заблокировано (авторские права)", "r_geo": "Недоступно в вашей стране", "r_members": "Только для спонсоров", "r_upcoming": "Ещё не вышло", "r_network": "Проблема сети — повторите", "r_other": "Ошибка"},
+    "zh": {"fail_count": "{n} 个视频未下载", "show": "查看", "hide": "隐藏", "retry": "重试", "retried": "已重试",
+           "r_private": "私享视频", "r_unavailable": "已删除 / 不可用", "r_age": "年龄限制（需登录）", "r_bot": "被 YouTube 拦截——稍后重试",
+           "r_copyright": "版权屏蔽", "r_geo": "您所在国家/地区不可用", "r_members": "仅限会员", "r_upcoming": "尚未发布", "r_network": "网络问题——请重试", "r_other": "错误"},
+    "ja": {"fail_count": "{n} 件の動画をダウンロードできませんでした", "show": "表示", "hide": "隠す", "retry": "再試行", "retried": "再試行済み",
+           "r_private": "非公開動画", "r_unavailable": "削除済み / 利用不可", "r_age": "年齢制限（ログインが必要）", "r_bot": "YouTube にブロックされました — 後で再試行",
+           "r_copyright": "ブロック（著作権）", "r_geo": "お住まいの国では利用不可", "r_members": "メンバー限定", "r_upcoming": "未公開", "r_network": "ネットワークの問題 — 再試行", "r_other": "エラー"},
+}
+for _k, _v in _FAIL.items():
+    T[_k].update(_v)
