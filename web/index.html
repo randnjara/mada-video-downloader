@@ -82,6 +82,10 @@
   .badge { font-size:11.5px; font-weight:700; padding:2px 8px; border-radius:999px; background:var(--sec); color:var(--muted); }
   .badge.downloading { background:color-mix(in srgb, var(--accent) 18%, transparent); color:var(--accent); }
   .badge.done { background:color-mix(in srgb, var(--ok) 18%, transparent); color:var(--ok); }
+  .badge.paused { background:color-mix(in srgb, var(--muted, #888) 22%, transparent); }
+  .auto-card label { display:flex; gap:10px; align-items:flex-start; cursor:pointer; font-weight:600; }
+  .auto-card input { margin-top:3px; width:18px; height:18px; }
+  .auto-card .hint { font-size:12.5px; opacity:.7; margin:6px 0 0 28px; }
   .badge.partial, .badge.error { background:color-mix(in srgb, var(--warn) 20%, transparent); color:var(--warn); }
   .job .acts { display:flex; gap:6px; }
   .job .acts button { height:34px; padding:0 12px; font-size:12.5px; }
@@ -246,6 +250,11 @@
       <button id="browse" data-i="browse"></button>
       <button id="open" data-i="open"></button>
     </div>
+  </div>
+
+  <div class="card auto-card" id="autoCard" hidden>
+    <label><input type="checkbox" id="autoSave"><span data-i="auto_save"></span></label>
+    <div class="hint" data-i="auto_hint"></div>
   </div>
 
   <button id="dl" class="btn-main"></button>
@@ -460,7 +469,11 @@ async function startDownload() {
     title: same ? LAST_INFO.title : "", thumb: same ? LAST_INFO.thumb : null,
   };
   store.set("dir", body.dir); store.set("quality", body.quality);
-  try { await api("/api/download", body); setStatus(t("downloading") + "…"); poll(); }
+  try {
+    const job = await api("/api/download", body);
+    if (job && job.id) { MY_JOBS.add(job.id); store.set("my_jobs", [...MY_JOBS].slice(-200)); }
+    setStatus(t("downloading") + "…"); poll();
+  }
   catch (e) { setStatus(t("error") + " : " + e.message, true); }
 }
 
@@ -471,7 +484,7 @@ function renderJobs(list) {
   const box = $("#jobs");
   if (!CFG) return;
   if (!list.length) { box.innerHTML = `<div class="card empty">${esc(t("empty"))}</div>`; box._html = ""; return; }
-  const label = { queued: t("queued"), downloading: t("downloading"), done: t("done"), partial: t("partial"), error: t("error"), cancelled: t("cancelled") };
+  const label = { queued: t("queued"), downloading: t("downloading"), done: t("done"), partial: t("partial"), error: t("error"), cancelled: t("cancelled"), paused: t("paused") };
   const html = list.map(j => {
     const active = j.status === "queued" || j.status === "downloading";
     const pct = j.status === "done" ? 100 : (j.progress || 0);
@@ -512,19 +525,39 @@ function renderJobs(list) {
         <div class="meta">${esc(details)}</div>${saveBlock}${err}
       </div>
       <div class="acts">
-        ${active ? `<button data-cancel="${j.id}">✕ ${esc(t("cancel"))}</button>` : `<button data-open="${esc(j.dir)}">📁</button>`}
+        ${active ? `<button data-pause="${j.id}">⏸ ${esc(t("pause"))}</button><button data-cancel="${j.id}" title="${esc(t("cancel"))}">✕</button>`
+          : j.status === "paused" ? `<button class="retry" data-resume="${j.id}">▶ ${esc(t("resume"))}</button><button data-cancel="${j.id}" title="${esc(t("cancel"))}">✕</button>`
+          : CFG.remote ? "" : `<button data-open="${esc(j.dir)}">📁</button>`}
       </div></div>`;
   }).join("");
   if (box._html !== html) { box.innerHTML = html; box._html = html; }  // tsy averina raha tsy misy niova (tsy very ny clic)
 }
 
 const OPEN_FAILS = new Set(), OPEN_FILES = new Set();
+const MY_JOBS = new Set(store.get("my_jobs", []));
+const SENT = new Set(store.get("sent_files", []));
+// Alefa ho azy any amin'ny fitaovana ireo fichier vao vita (job natomboka teto amin'ity fitaovana ity ihany)
+function autoSend(list) {
+  if (!CFG || !CFG.remote || !$("#autoSave").checked) return;
+  for (const j of list) {
+    if (!MY_JOBS.has(j.id)) continue;
+    for (const f of j.files || []) {
+      const key = j.id + ":" + f.i;
+      if (SENT.has(key)) continue;
+      SENT.add(key); store.set("sent_files", [...SENT].slice(-2000));
+      const a = document.createElement("a");
+      a.href = `/api/file?job=${j.id}&i=${f.i}`; a.download = f.name; a.style.display = "none";
+      document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 2000);
+    }
+  }
+}
 let pollTimer = null;
 async function poll() {
   clearTimeout(pollTimer);
   try {
     const list = await api("/api/jobs");
     renderJobs(list);
+    autoSend(list);
     const active = list.some(j => j.status === "queued" || j.status === "downloading");
     if (!active && $("#status").textContent.startsWith(t("downloading"))) setStatus(t("ready"));
     pollTimer = setTimeout(poll, active ? 800 : 3000);
@@ -540,7 +573,11 @@ async function init() {
   $("#quality").value = store.get("quality", "Best");
   $("#dir").value = store.get("dir", CFG.dir);
   document.title = "Mada Video Downloader v" + CFG.version;
-  if (CFG.remote) { $("#folderCard").hidden = true; }
+  if (CFG.remote) {
+    $("#folderCard").hidden = true; $("#autoCard").hidden = false;
+    $("#autoSave").checked = store.get("auto_save", true);
+    $("#autoSave").onchange = () => store.set("auto_save", $("#autoSave").checked);
+  }
   else if (CFG.remote_url) {
     $("#remoteCard").hidden = false; $("#rUrl").value = CFG.remote_url; renderUsers(CFG.users || []);
     setInterval(() => api("/api/users/list", {}).then(r => renderUsers(r.users)).catch(() => {}), 15000);
@@ -625,6 +662,8 @@ $("#remoteCard").addEventListener("click", async (e) => {
 });
 $("#jobs").onclick = (e) => {
   const c = e.target.closest("[data-cancel]"); if (c) api("/api/cancel", { id: c.dataset.cancel }).then(poll);
+  const pz = e.target.closest("[data-pause]"); if (pz) api("/api/pause", { id: pz.dataset.pause }).then(poll);
+  const rs = e.target.closest("[data-resume]"); if (rs) api("/api/resume", { id: rs.dataset.resume }).then(poll);
   const o = e.target.closest("[data-open]"); if (o) api("/api/open-folder", { dir: o.dataset.open });
   const fb = e.target.closest("[data-files]");
   if (fb) { const id = fb.dataset.files; OPEN_FILES.has(id) ? OPEN_FILES.delete(id) : OPEN_FILES.add(id); renderJobs(window._jobs || []); }

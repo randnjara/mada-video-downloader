@@ -350,3 +350,19 @@ _DEV = {
 }
 for _k, _v in _DEV.items():
     T[_k].update(_v)
+
+# Pause / reprise, envoi automatique vers l'appareil
+_PAUSE = {
+    "en": {"pause": "Pause", "resume": "Resume", "paused": "Paused", "auto_save": "Send each file to this device automatically as soon as it is ready", "auto_hint": "Keep this page open. Your browser may ask once to allow several downloads."},
+    "fr": {"pause": "Pause", "resume": "Reprendre", "paused": "En pause", "auto_save": "Envoyer chaque fichier sur cet appareil dès qu'il est prêt", "auto_hint": "Gardez cette page ouverte. Le navigateur peut demander une fois d'autoriser plusieurs téléchargements."},
+    "mg": {"pause": "Atsaharo", "resume": "Tohizo", "paused": "Natsahatra", "auto_save": "Alefa ho azy any amin'ity fitaovana ity ny fichier tsirairay vao vita", "auto_hint": "Avelao hisokatra ity pejy ity. Mety hanontany indray mandeha ny navigateur raha avela hidina maromaro."},
+    "es": {"pause": "Pausa", "resume": "Reanudar", "paused": "En pausa", "auto_save": "Enviar cada archivo a este dispositivo en cuanto esté listo", "auto_hint": "Mantén esta página abierta. El navegador puede pedir permiso una vez para varias descargas."},
+    "pt": {"pause": "Pausar", "resume": "Retomar", "paused": "Em pausa", "auto_save": "Enviar cada arquivo para este dispositivo assim que estiver pronto", "auto_hint": "Mantenha esta página aberta. O navegador pode pedir uma vez para permitir vários downloads."},
+    "de": {"pause": "Pause", "resume": "Fortsetzen", "paused": "Pausiert", "auto_save": "Jede Datei sofort automatisch an dieses Gerät senden", "auto_hint": "Lass diese Seite offen. Der Browser fragt evtl. einmal nach mehreren Downloads."},
+    "it": {"pause": "Pausa", "resume": "Riprendi", "paused": "In pausa", "auto_save": "Invia ogni file a questo dispositivo appena è pronto", "auto_hint": "Tieni aperta questa pagina. Il browser può chiedere una volta di consentire più download."},
+    "ru": {"pause": "Пауза", "resume": "Продолжить", "paused": "На паузе", "auto_save": "Сразу отправлять каждый готовый файл на это устройство", "auto_hint": "Не закрывайте страницу. Браузер может один раз спросить разрешение на несколько загрузок."},
+    "zh": {"pause": "暂停", "resume": "继续", "paused": "已暂停", "auto_save": "每个文件完成后自动发送到此设备", "auto_hint": "请保持此页面打开。浏览器可能会询问一次是否允许多个下载。"},
+    "ja": {"pause": "一時停止", "resume": "再開", "paused": "一時停止中", "auto_save": "完成したファイルを自動でこの端末に送る", "auto_hint": "このページを開いたままにしてください。複数ダウンロードの許可を一度求められることがあります。"},
+}
+for _k, _v in _PAUSE.items():
+    T[_k].update(_v)

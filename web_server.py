@@ -66,7 +66,7 @@ def cleanup_remote_files():
         base = os.path.join(default_dir(), "_internet")
         limit = time.time() - REMOTE_KEEP_HOURS * 3600
         with jobs_lock:
-            busy = {os.path.normcase(f) for j in jobs.values() if j["status"] in ("queued", "downloading") for f in j["files"]}
+            busy = {os.path.normcase(f) for j in jobs.values() if j["status"] in ("queued", "downloading", "paused") for f in j["files"]}
         for root, dirs, files in os.walk(base, topdown=False):
             for f in files:
                 fp = os.path.join(root, f)
@@ -333,11 +333,15 @@ def _add_final_file(job: dict, path: str):
 
 
 def run_job(job: dict, opts: DownloadOptions):
+    job["_opts"] = opts
+    gen = job.setdefault("gen", 0)
     opts.extra = dict(opts.extra or {}, post_hooks=[lambda path: _add_final_file(job, path)])
     job["status"] = "queued"
     with slots:
+        if job.get("gen") != gen:
+            return  # efa notohizana tamin'ny thread vaovao raha mbola niandry teto
         if job["cancel"]:
-            job["status"] = "cancelled"
+            job["status"] = "paused" if job.get("pause") else "cancelled"
             return
         job["status"] = "downloading"
 
@@ -379,9 +383,9 @@ def run_job(job: dict, opts: DownloadOptions):
             else:
                 job["status"] = "partial" if job["done_ids"] else "error"
         except DownloadCancelled:
-            job["status"] = "cancelled"
+            job["status"] = "paused" if job.get("pause") else "cancelled"
         except Exception as e:  # noqa: BLE001
-            job["status"] = "cancelled" if job["cancel"] else "error"
+            job["status"] = ("paused" if job.get("pause") else "cancelled") if job["cancel"] else "error"
             job["error"] = job.get("error") or str(e)
         finally:
             job["finished_at"] = time.time()
@@ -440,8 +444,28 @@ def retry_job(job: dict, only: str | None = None) -> list[dict]:
     return created
 
 
+def pause_job(job: dict) -> bool:
+    """Atsahatra vetivety: ajanona ny yt-dlp fa tazonina ny .part sy ny fichier vita."""
+    if job["status"] not in ("queued", "downloading"):
+        return False
+    job["pause"] = True
+    job["cancel"] = True
+    if job["status"] == "queued":
+        job["status"] = "paused"  # mbola tsy nanomboka: tsy mila miandry
+    return True
+
+
+def resume_job(job: dict) -> bool:
+    """Tohizana: averina alefa ilay job; tsy alaina indray ny efa vita, tohizana ny .part."""
+    if job["status"] != "paused" or not job.get("_opts"):
+        return False
+    job.update(pause=False, cancel=False, status="queued", speed="", eta="", error="", gen=job.get("gen", 0) + 1)
+    threading.Thread(target=run_job, args=(job, job["_opts"]), daemon=True).start()
+    return True
+
+
 def public(job: dict) -> dict:
-    out = {k: v for k, v in job.items() if k not in ("cancel", "params", "seen", "done_ids", "failed", "files")}
+    out = {k: v for k, v in job.items() if k not in ("cancel", "params", "seen", "done_ids", "failed", "files", "_opts", "pause", "gen")}
     out["files"] = [{"i": i, "name": os.path.basename(f), "size": os.path.getsize(f)}
                     for i, f in enumerate(job["files"]) if os.path.isfile(f)]
     out["done_count"] = len(job["done_ids"])
@@ -606,14 +630,39 @@ class Handler(BaseHTTPRequestHandler):
             if not os.path.isfile(fpath):
                 return self._send(404, b"not found", "text/plain")
             name = os.path.basename(fpath)
-            self.send_response(200)
+            size = os.path.getsize(fpath)
+            start, end = 0, size - 1
+            rng = re.match(r"bytes=(\d*)-(\d*)$", self.headers.get("Range", "").strip())
+            if rng and (rng.group(1) or rng.group(2)):
+                if rng.group(1):
+                    start = int(rng.group(1))
+                    end = min(int(rng.group(2)), size - 1) if rng.group(2) else size - 1
+                else:  # bytes=-N (farany)
+                    start = max(0, size - int(rng.group(2)))
+                if start > end or start >= size:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            else:
+                self.send_response(200)
+            mtime = os.path.getmtime(fpath)
             self.send_header("Content-Type", "application/octet-stream")
-            self.send_header("Content-Length", str(os.path.getsize(fpath)))
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(end - start + 1))
+            self.send_header("Last-Modified", self.date_time_string(mtime))
+            self.send_header("ETag", f'"{int(mtime)}-{size}"')
             self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{quote(name)}")
             self.end_headers()
+            left = end - start + 1
             with open(fpath, "rb") as f:
-                while chunk := f.read(1024 * 256):
+                f.seek(start)
+                while left > 0 and (chunk := f.read(min(1024 * 256, left))):
                     self.wfile.write(chunk)
+                    left -= len(chunk)
             return
         if path == "/api/jobs":
             owner = self._owner()
@@ -707,14 +756,22 @@ class Handler(BaseHTTPRequestHandler):
                 if not j:
                     return self._json({"error": "job"}, 404)
                 return self._json([public(x) for x in retry_job(j, p.get("video"))])
-            if path == "/api/cancel":
+            if path in ("/api/cancel", "/api/pause", "/api/resume"):
                 with jobs_lock:
                     j = jobs.get(p.get("id"))
                     if j and owner is not None and j.get("owner") != owner:
                         j = None
-                    if j:
+                    ok = bool(j)
+                    if j and path == "/api/cancel":
                         j["cancel"] = True
-                return self._json({"ok": bool(j)})
+                        j["pause"] = False
+                        if j["status"] == "paused":
+                            j["status"] = "cancelled"
+                    elif j and path == "/api/pause":
+                        ok = pause_job(j)
+                    elif j:
+                        ok = resume_job(j)
+                return self._json({"ok": ok})
             if path == "/api/clear":
                 with jobs_lock:
                     for k in [k for k, j in jobs.items() if j["status"] in ("done", "partial", "error", "cancelled")

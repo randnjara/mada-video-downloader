@@ -1,6 +1,6 @@
 // Service worker : permet l'installation de l'app (PWA) et affiche une page "Démarrer"
 // quand le service local (web_server.py) ne tourne pas.
-const VERSION = "mada-v4";
+const VERSION = "mada-v5";
 const OFFLINE = ["offline.html", "icon-192.png"];
 
 self.addEventListener("install", (e) => {
