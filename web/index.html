@@ -87,6 +87,13 @@
   .job .acts button { height:34px; padding:0 12px; font-size:12.5px; }
   .err-line { color:var(--warn); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .empty { color:var(--muted); text-align:center; padding:26px 10px; }
+  /* fichiers à enregistrer sur l'appareil */
+  .saves { margin-top:8px; }
+  .dl-link { display:inline-flex; gap:6px; align-items:center; color:var(--accent); font-weight:600; text-decoration:none; font-size:13px;
+    min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; max-width:100%; }
+  .dl-link:hover { text-decoration:underline; }
+  .saves > .dl-link { background:color-mix(in srgb, var(--accent) 12%, transparent); padding:7px 12px; border-radius:9px; }
+  .lnk2 { height:30px; font-size:12.5px; color:var(--accent); background:color-mix(in srgb, var(--accent) 12%, transparent); }
   /* vidéos en échec */
   .fails { margin-top:8px; }
   .fails-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:12.5px; color:var(--warn); font-weight:600; }
@@ -200,7 +207,22 @@
     </div>
   </div>
 
-  <div class="card">
+  <div class="card" id="remoteCard" hidden>
+    <div class="row pk-head"><b data-i="remote_title"></b></div>
+    <div class="meta" style="margin-bottom:10px" data-i="remote_desc"></div>
+    <div class="row wrap-sm" style="margin-bottom:8px">
+      <span class="meta" style="width:48px" data-i="link"></span>
+      <input id="rUrl" type="text" readonly>
+      <button data-copy="rUrl" data-i="copy"></button>
+    </div>
+    <div class="row wrap-sm">
+      <span class="meta" style="width:48px" data-i="code"></span>
+      <input id="rCode" type="text" readonly style="font:600 18px ui-monospace,Consolas,monospace;letter-spacing:2px">
+      <button data-copy="rCode" data-i="copy"></button>
+    </div>
+  </div>
+
+  <div class="card" id="folderCard">
     <div class="row wrap-sm">
       <b style="white-space:nowrap" data-i="folder"></b>
       <input id="dir" type="text">
@@ -233,6 +255,7 @@ const t = (k, vars) => {
 async function api(path, body) {
   const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
   const r = await fetch(path, opt);
+  if (r.status === 401) { location.replace("/login.html"); throw new Error("login"); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || r.statusText);
   return j;
@@ -438,6 +461,16 @@ function renderJobs(list) {
     const details = active
       ? [j.item ? t("item") + " " + j.item : "", j.status === "downloading" ? pct.toFixed(1) + "%" : "", j.speed, j.eta].filter(Boolean).join("  ·  ")
       : [j.mode === "audio" ? "🎵 " + j.format.toUpperCase() : "🎬 " + j.quality + " · " + j.format.toUpperCase(), j.done_count ? "✓ " + j.done_count : ""].filter(Boolean).join("  ·  ");
+    const files = (CFG.remote && !active) ? (j.files || []) : [];
+    const fsz = (b) => b > 1e9 ? (b / 1e9).toFixed(1) + " Go" : (b / 1e6).toFixed(0) + " Mo";
+    const fileLink = (f) => `<a class="dl-link" href="/api/file?job=${j.id}&i=${f.i}" download>⬇ ${esc(f.name)} <span class="meta">${fsz(f.size)}</span></a>`;
+    let saveBlock = "";
+    if (files.length === 1) saveBlock = `<div class="saves">${fileLink(files[0]).replace("⬇ ", "⬇ " + esc(t("save_device")) + " · ")}</div>`;
+    else if (files.length > 1) {
+      const open = OPEN_FILES.has(j.id);
+      saveBlock = `<div class="saves"><button class="lnk2" data-files="${j.id}">⬇ ${esc(t("files_n", { n: files.length }))} ${open ? "▴" : "▾"}</button>
+        ${open ? `<div class="fail-list">${files.map(f => `<div class="fail-row">${fileLink(f)}</div>`).join("")}</div>` : ""}</div>`;
+    }
     const fails = j.failed || [];
     let err = "";
     if (fails.length && !active) {
@@ -459,7 +492,7 @@ function renderJobs(list) {
       <div class="body">
         <div class="row"><div class="t grow" title="${esc(j.title)}">${esc(j.title)}</div><span class="badge ${j.status}">${esc(label[j.status] || j.status)}</span></div>
         <div class="bar"><i style="width:${pct}%"></i></div>
-        <div class="meta">${esc(details)}</div>${err}
+        <div class="meta">${esc(details)}</div>${saveBlock}${err}
       </div>
       <div class="acts">
         ${active ? `<button data-cancel="${j.id}">✕ ${esc(t("cancel"))}</button>` : `<button data-open="${esc(j.dir)}">📁</button>`}
@@ -468,7 +501,7 @@ function renderJobs(list) {
   if (box._html !== html) { box.innerHTML = html; box._html = html; }  // tsy averina raha tsy misy niova (tsy very ny clic)
 }
 
-const OPEN_FAILS = new Set();
+const OPEN_FAILS = new Set(), OPEN_FILES = new Set();
 let pollTimer = null;
 async function poll() {
   clearTimeout(pollTimer);
@@ -490,6 +523,8 @@ async function init() {
   $("#quality").value = store.get("quality", "Best");
   $("#dir").value = store.get("dir", CFG.dir);
   document.title = "Mada Video Downloader v" + CFG.version;
+  if (CFG.remote) { $("#folderCard").hidden = true; }
+  else if (CFG.remote_url) { $("#remoteCard").hidden = false; $("#rUrl").value = CFG.remote_url; $("#rCode").value = CFG.remote_code; }
   fillFormats(); applyTheme(store.get("theme", "system")); applyLang(); poll();
   $("#url").focus();
 }
@@ -513,9 +548,17 @@ $("#browse").onclick = async () => {
   catch (e) { setStatus(e.message, true); }
 };
 $("#clear").onclick = () => api("/api/clear", {}).then(poll);
+$("#remoteCard").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-copy]"); if (!b) return;
+  const v = $("#" + b.dataset.copy).value;
+  try { await navigator.clipboard.writeText(v); } catch { $("#" + b.dataset.copy).select(); document.execCommand("copy"); }
+  b.textContent = t("copied"); setTimeout(() => b.textContent = t("copy"), 1500);
+});
 $("#jobs").onclick = (e) => {
   const c = e.target.closest("[data-cancel]"); if (c) api("/api/cancel", { id: c.dataset.cancel }).then(poll);
   const o = e.target.closest("[data-open]"); if (o) api("/api/open-folder", { dir: o.dataset.open });
+  const fb = e.target.closest("[data-files]");
+  if (fb) { const id = fb.dataset.files; OPEN_FILES.has(id) ? OPEN_FILES.delete(id) : OPEN_FILES.add(id); renderJobs(window._jobs || []); }
   const tg = e.target.closest("[data-toggle]");
   if (tg) { const id = tg.dataset.toggle; OPEN_FAILS.has(id) ? OPEN_FAILS.delete(id) : OPEN_FAILS.add(id); renderJobs(window._jobs || []); }
   const rt = e.target.closest("[data-retry]");

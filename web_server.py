@@ -4,9 +4,11 @@ Lance un petit serveur sur http://127.0.0.1:47815 et l'interface s'ouvre dans le
 """
 from __future__ import annotations
 
+import hmac
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import threading
@@ -14,7 +16,7 @@ import time
 import uuid
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, quote, urlparse
 import urllib.request
 
 from yt_dlp.utils import DownloadCancelled
@@ -48,6 +50,62 @@ slots = threading.Semaphore(MAX_PARALLEL)
 
 def default_dir() -> str:
     return DownloadOptions(url="").output_dir
+
+
+# ---------------------------------------------------------------- accès depuis Internet (Tailscale Funnel)
+REMOTE_FILE = os.path.join(HERE, "remote.json")
+remote_lock = threading.Lock()
+login_fails = {"n": 0, "until": 0.0}
+
+
+def load_remote() -> dict:
+    """{code, url, sessions[]} — le code est créé une seule fois et gardé sur le PC."""
+    with remote_lock:
+        try:
+            with open(REMOTE_FILE, encoding="utf-8") as f:
+                r = json.load(f)
+        except Exception:
+            r = {}
+        changed = False
+        if not r.get("code"):
+            alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # sans 0/O/1/I/L ambigus
+            raw = "".join(secrets.choice(alphabet) for _ in range(9))
+            r["code"] = f"{raw[:3]}-{raw[3:6]}-{raw[6:]}"
+            changed = True
+        r.setdefault("sessions", [])
+        r.setdefault("url", "")
+        if changed:
+            save_remote(r)
+        return r
+
+
+def save_remote(r: dict):
+    tmp = REMOTE_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(r, f, indent=2)
+    os.replace(tmp, REMOTE_FILE)
+
+
+def check_login(code: str) -> str | None:
+    """Mamerina token session raha marina ny code; misy fiarovana amin'ny fanandramana be loatra."""
+    now = time.time()
+    if now < login_fails["until"]:
+        return None
+    r = load_remote()
+    want = r["code"].replace("-", "").upper()
+    got = (code or "").replace("-", "").replace(" ", "").upper()
+    if not hmac.compare_digest(want, got):
+        login_fails["n"] += 1
+        if login_fails["n"] >= 5:  # 5 diso -> miandry (mitombo isaky ny diso)
+            login_fails["until"] = now + min(3600, 30 * 2 ** (login_fails["n"] - 5))
+        time.sleep(1)
+        return None
+    login_fails.update(n=0, until=0.0)
+    token = secrets.token_urlsafe(32)
+    with remote_lock:
+        r["sessions"] = (r["sessions"] + [token])[-50:]
+        save_remote(r)
+    return token
 
 
 # ---------------------------------------------------------------- téléchargements
@@ -149,7 +207,14 @@ def resolve_failed(job: dict, opts: DownloadOptions):
                 f["url"] = f.get("url") or m.get("url")
 
 
+def _add_final_file(job: dict, path: str):
+    with jobs_lock:
+        if path and path not in job["files"]:
+            job["files"].append(path)
+
+
 def run_job(job: dict, opts: DownloadOptions):
+    opts.extra = dict(opts.extra or {}, post_hooks=[lambda path: _add_final_file(job, path)])
     job["status"] = "queued"
     with slots:
         if job["cancel"]:
@@ -222,6 +287,7 @@ def start_job(p: dict) -> dict:
            "quality": opts.quality, "format": fmt, "dir": opts.output_dir, "status": "queued", "progress": 0,
            "speed": "", "eta": "", "file": "", "item": "", "done_files": 0, "error": "", "log": [],
            "cancel": False, "created": time.time(), "params": dict(p), "seen": {}, "done_ids": set(), "failed": {},
+           "files": [],
            "retry_of": p.get("retry_of")}
     with jobs_lock:
         jobs[job["id"]] = job
@@ -256,7 +322,9 @@ def retry_job(job: dict, only: str | None = None) -> list[dict]:
 
 
 def public(job: dict) -> dict:
-    out = {k: v for k, v in job.items() if k not in ("cancel", "params", "seen", "done_ids", "failed")}
+    out = {k: v for k, v in job.items() if k not in ("cancel", "params", "seen", "done_ids", "failed", "files")}
+    out["files"] = [{"i": i, "name": os.path.basename(f), "size": os.path.getsize(f)}
+                    for i, f in enumerate(job["files"]) if os.path.isfile(f)]
     out["done_count"] = len(job["done_ids"])
     out["failed"] = sorted(job["failed"].values(), key=lambda f: (f.get("index") is None, f.get("index") or 0))
     return out
@@ -293,9 +361,29 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):  # silencieux
         pass
 
+    def _host(self) -> str:
+        return (self.headers.get("Host") or "").split(":")[0].lower()
+
+    def _is_local(self) -> bool:
+        """Eto amin'ny PC ihany (tsy avy amin'ny proxy Tailscale)."""
+        forwarded = any(self.headers.get(h) for h in ("X-Forwarded-For", "X-Forwarded-Host", "Forwarded",
+                                                      "Tailscale-Funnel-Request", "Tailscale-User-Login"))
+        return self._host() in ("127.0.0.1", "localhost") and not forwarded and self.client_address[0] == "127.0.0.1"
+
     def _host_ok(self) -> bool:
-        host = (self.headers.get("Host") or "").split(":")[0]
-        return host in ("127.0.0.1", "localhost")  # anti DNS-rebinding
+        # anti DNS-rebinding : PC (localhost) na rohy Tailscale (*.ts.net) ihany
+        return self._is_local() or self._host().endswith(".ts.net")
+
+    def _session_ok(self) -> bool:
+        if self._is_local():
+            return True
+        cookie = self.headers.get("Cookie") or ""
+        token = ""
+        for part in cookie.split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == "mada_s":
+                token = v
+        return bool(token) and any(hmac.compare_digest(token, t) for t in load_remote()["sessions"])
 
     def _send(self, code, body: bytes, ctype="application/json"):
         self.send_response(code)
@@ -312,18 +400,56 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         return json.loads(self.rfile.read(n) or b"{}")
 
+    PUBLIC = {"/login.html", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png", "/manifest.webmanifest",
+              "/sw.js", "/offline.html", "/api/ping"}
+
     def do_GET(self):  # noqa: N802
         global last_seen
         if not self._host_ok():
             return self._send(403, b"forbidden", "text/plain")
         last_seen = time.time()
-        path = urlparse(self.path).path
+        u = urlparse(self.path)
+        path = u.path
+        if not self._session_ok() and path not in self.PUBLIC:
+            if path.startswith("/api/"):
+                return self._json({"error": "login"}, 401)
+            self.send_response(302)
+            self.send_header("Location", "/login.html")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if path == "/api/ping":
             return self._json({"app": "mada", "version": VERSION})
         if path == "/api/config":
-            return self._json({"version": VERSION, "dir": default_dir(), "qualities": list(QUALITIES),
-                               "video_formats": VIDEO_FORMATS, "audio_formats": AUDIO_FORMATS,
-                               "languages": LANGUAGES, "i18n": T, "system_lang": system_language()})
+            local = self._is_local()
+            cfg = {"version": VERSION, "dir": default_dir(), "qualities": list(QUALITIES),
+                   "video_formats": VIDEO_FORMATS, "audio_formats": AUDIO_FORMATS, "remote": not local,
+                   "languages": LANGUAGES, "i18n": T, "system_lang": system_language()}
+            if local:  # ny code dia aseho eto amin'ny PC ihany
+                r = load_remote()
+                cfg.update(remote_url=r.get("url", ""), remote_code=r["code"])
+            return self._json(cfg)
+        if path == "/api/file":
+            q = parse_qs(u.query)
+            with jobs_lock:
+                j = jobs.get((q.get("job") or [""])[0])
+                files = list(j["files"]) if j else []
+            try:
+                fpath = files[int((q.get("i") or ["-1"])[0])]
+            except (ValueError, IndexError):
+                return self._send(404, b"not found", "text/plain")
+            if not os.path.isfile(fpath):
+                return self._send(404, b"not found", "text/plain")
+            name = os.path.basename(fpath)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(os.path.getsize(fpath)))
+            self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{quote(name)}")
+            self.end_headers()
+            with open(fpath, "rb") as f:
+                while chunk := f.read(1024 * 256):
+                    self.wfile.write(chunk)
+            return
         if path == "/api/jobs":
             with jobs_lock:
                 return self._json([public(j) for j in sorted(jobs.values(), key=lambda j: -j["created"])])
@@ -344,6 +470,26 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         try:
             p = self._body()
+            if path == "/api/login":
+                token = check_login(p.get("code", ""))
+                if not token:
+                    return self._json({"error": "code"}, 403)
+                body = json.dumps({"ok": True}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Set-Cookie", f"mada_s={token}; Path=/; Max-Age=15552000; HttpOnly; Secure; SameSite=Strict")
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if not self._session_ok():
+                return self._json({"error": "login"}, 401)
+            if not self._is_local():
+                # avy amin'ny internet : tsy azo kasihina ny dossier ao amin'ny PC
+                if path in ("/api/open-folder", "/api/choose-folder"):
+                    return self._json({"error": "local only"}, 403)
+                if path == "/api/download":
+                    p["dir"] = default_dir()
             if path == "/api/info":
                 info = get_info(p["url"])
                 kind = "playlist" if info.get("_type") == "playlist" else "video"

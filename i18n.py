@@ -302,3 +302,19 @@ _FAIL = {
 }
 for _k, _v in _FAIL.items():
     T[_k].update(_v)
+
+# Accès depuis Internet
+_REMOTE = {
+    "en": {"remote_title": "Access from the Internet", "remote_desc": "Open this link on any phone or computer, then enter the code. Keep the code private.", "link": "Link", "code": "Code", "copy": "Copy", "copied": "Copied ✓", "save_device": "Save to this device", "files_n": "Files ({n})"},
+    "fr": {"remote_title": "Accès depuis Internet", "remote_desc": "Ouvrez ce lien sur n'importe quel téléphone ou ordinateur, puis entrez le code. Gardez le code pour vous.", "link": "Lien", "code": "Code", "copy": "Copier", "copied": "Copié ✓", "save_device": "Enregistrer sur cet appareil", "files_n": "Fichiers ({n})"},
+    "mg": {"remote_title": "Fidirana avy amin'ny internet", "remote_desc": "Sokafy amin'ny téléphone na ordinateur rehetra ity rohy ity, dia ampidiro ny code. Aza zaraina amin'ny hafa ny code.", "link": "Rohy", "code": "Code", "copy": "Adikao", "copied": "Voadika ✓", "save_device": "Tehirizo amin'ity fitaovana ity", "files_n": "Fichier ({n})"},
+    "es": {"remote_title": "Acceso desde Internet", "remote_desc": "Abre este enlace en cualquier teléfono u ordenador e introduce el código. No compartas el código.", "link": "Enlace", "code": "Código", "copy": "Copiar", "copied": "Copiado ✓", "save_device": "Guardar en este dispositivo", "files_n": "Archivos ({n})"},
+    "pt": {"remote_title": "Acesso pela Internet", "remote_desc": "Abra este link em qualquer telemóvel ou computador e digite o código. Não partilhe o código.", "link": "Link", "code": "Código", "copy": "Copiar", "copied": "Copiado ✓", "save_device": "Salvar neste dispositivo", "files_n": "Arquivos ({n})"},
+    "de": {"remote_title": "Zugriff über das Internet", "remote_desc": "Öffne diesen Link auf jedem Handy oder Computer und gib den Code ein. Halte den Code geheim.", "link": "Link", "code": "Code", "copy": "Kopieren", "copied": "Kopiert ✓", "save_device": "Auf diesem Gerät speichern", "files_n": "Dateien ({n})"},
+    "it": {"remote_title": "Accesso da Internet", "remote_desc": "Apri questo link su qualsiasi telefono o computer, poi inserisci il codice. Non condividere il codice.", "link": "Link", "code": "Codice", "copy": "Copia", "copied": "Copiato ✓", "save_device": "Salva su questo dispositivo", "files_n": "File ({n})"},
+    "ru": {"remote_title": "Доступ через Интернет", "remote_desc": "Откройте эту ссылку на любом телефоне или компьютере и введите код. Никому не сообщайте код.", "link": "Ссылка", "code": "Код", "copy": "Копировать", "copied": "Скопировано ✓", "save_device": "Сохранить на это устройство", "files_n": "Файлы ({n})"},
+    "zh": {"remote_title": "通过互联网访问", "remote_desc": "在任意手机或电脑上打开此链接，然后输入代码。请勿泄露代码。", "link": "链接", "code": "代码", "copy": "复制", "copied": "已复制 ✓", "save_device": "保存到此设备", "files_n": "文件（{n}）"},
+    "ja": {"remote_title": "インターネットからのアクセス", "remote_desc": "このリンクを任意のスマホやPCで開き、コードを入力してください。コードは他人に教えないでください。", "link": "リンク", "code": "コード", "copy": "コピー", "copied": "コピーしました ✓", "save_device": "この端末に保存", "files_n": "ファイル（{n}）"},
+}
+for _k, _v in _REMOTE.items():
+    T[_k].update(_v)

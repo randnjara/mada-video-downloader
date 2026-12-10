@@ -10,3 +10,4 @@ downloads/
 *.ytdl
 version.py
 .port
+remote.json

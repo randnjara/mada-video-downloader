@@ -47,6 +47,16 @@ Mamorona raccourci eo amin'ny bureau sy ao amin'ny menu Démarrer izy. Manavao h
 
 Ao amin'ny Chrome/Edge no misokatra ny app (varavarankely manokana, toy ny [MeTube](https://github.com/alexta69/metube)): ny yt-dlp no miasa ao ambadika amin'ny `http://127.0.0.1:47815`. Azo atao koa ny manindry **Installer** ao amin'ny Chrome.
 
+### Fidirana avy amin'ny internet (Tailscale Funnel)
+
+Azo ampiasaina amin'ny téléphone na ordinateur rehetra, na aiza na aiza, ilay Mada mandeha ao amin'ny PC-nao:
+
+```
+tailscale funnel --bg --https=8443 http://127.0.0.1:47815
+```
+
+Ao amin'ny app eo amin'ny PC no hita ny rohy sy ny **code d'accès** (karatra « Accès depuis Internet »). Raha avy amin'ny internet no miditra: mila ny code, tsy azo kasihina ny dossier ao amin'ny PC, ary misy bokotra **« Enregistrer sur cet appareil »**. Hanajanonana azy: `tailscale funnel --https=8443 off`.
+
 ### Fanavaozana ho azy
 
 - Isaky ny manokatra azy ny app dia mijery raha misy version vaovao, ary manontany anao raha hanavao.
