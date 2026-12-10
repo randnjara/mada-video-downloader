@@ -186,8 +186,9 @@ def start_app():
     import web_server
 
     # mada://start (avy amin ny pejy "Démarrer") na --no-browser: service ihany, tsy misokatra varavarankely vaovao
-    no_browser = "--no-browser" in sys.argv or any(a.lower().startswith("mada:") for a in sys.argv[1:])
-    web_server.main(open_browser=not no_browser)
+    service = "--service" in sys.argv  # mandeha miaraka amin'ny Windows, tsy mijanona
+    no_browser = service or "--no-browser" in sys.argv or any(a.lower().startswith("mada:") for a in sys.argv[1:])
+    web_server.main(open_browser=not no_browser, keep_alive=service)
 
 
 def setup_log():

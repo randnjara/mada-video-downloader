@@ -483,14 +483,15 @@ def idle_watch(server):
             return
 
 
-def main(open_browser=True):
+def main(open_browser=True, keep_alive=False):
     port = running_port()
     if port:
         if open_browser:
             open_ui(port)
         return
     server = make_server()
-    threading.Thread(target=idle_watch, args=(server,), daemon=True).start()
+    if not keep_alive:  # mode "service" (démarrage avec Windows) : tsy mijanona ho azy
+        threading.Thread(target=idle_watch, args=(server,), daemon=True).start()
     if open_browser:
         threading.Timer(0.3, open_ui, args=(PORT,)).start()
     try:
@@ -503,4 +504,5 @@ def main(open_browser=True):
 
 
 if __name__ == "__main__":
-    main(open_browser="--no-browser" not in sys.argv)
+    main(open_browser="--no-browser" not in sys.argv and "--service" not in sys.argv,
+         keep_alive="--service" in sys.argv)

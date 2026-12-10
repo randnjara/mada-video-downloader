@@ -117,6 +117,26 @@ foreach ($dir in $targets) {{
         winreg.SetValueEx(k, None, 0, winreg.REG_SZ, f'"{pythonw}" "{launcher}" --no-browser "%1"')
     print("✓ Lien mada:// (démarrage depuis l'app Chrome)")
 
+    # Option --autostart : le service démarre avec Windows (l'app Chrome marche alors toujours)
+    startup = os.path.join(os.environ["APPDATA"], r"Microsoft\Windows\Start Menu\Programs\Startup",
+                           "Mada Video Downloader (service).lnk")
+    if "--autostart" in sys.argv:
+        ps2 = f"""
+$s = New-Object -ComObject WScript.Shell
+$l = $s.CreateShortcut('{startup}')
+$l.TargetPath = '{pythonw}'
+$l.Arguments = '"{launcher}" --service'
+$l.WorkingDirectory = '{TARGET}'
+$l.IconLocation = '{ico}'
+$l.Description = 'Mada Video Downloader (service)'
+$l.Save()
+"""
+        subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps2], check=True)
+        print("✓ Démarrage automatique avec Windows")
+    elif "--no-autostart" in sys.argv and os.path.exists(startup):
+        os.remove(startup)
+        print("✓ Démarrage automatique désactivé")
+
 
 if __name__ == "__main__":
     main()
