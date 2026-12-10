@@ -478,7 +478,7 @@ function renderJobs(list) {
     const details = active
       ? [j.item ? t("item") + " " + j.item : "", j.status === "downloading" ? pct.toFixed(1) + "%" : "", j.speed, j.eta].filter(Boolean).join("  ·  ")
       : [j.mode === "audio" ? "🎵 " + j.format.toUpperCase() : "🎬 " + j.quality + " · " + j.format.toUpperCase(), j.done_count ? "✓ " + j.done_count : ""].filter(Boolean).join("  ·  ");
-    const files = (CFG.remote && !active) ? (j.files || []) : [];
+    const files = CFG.remote ? (j.files || []) : [];
     const fsz = (b) => b > 1e9 ? (b / 1e9).toFixed(1) + " Go" : (b / 1e6).toFixed(0) + " Mo";
     const fileLink = (f) => `<a class="dl-link" href="/api/file?job=${j.id}&i=${f.i}" download>⬇ ${esc(f.name)} <span class="meta">${fsz(f.size)}</span></a>`;
     let saveBlock = "";

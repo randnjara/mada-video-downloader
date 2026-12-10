@@ -56,8 +56,37 @@ def deno_path() -> Optional[str]:
 _HANDLE_RE = re.compile(r"^https?://(?:www\.|m\.)?youtube\.com/(@[^/?#]+)(/[^?#]*)?", re.I)
 
 
+_VID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
+
+
+def mix_to_video(url: str) -> str:
+    """Rohy « Mix » YouTube (list=RD...) -> ilay video iray ihany.
+
+    Tsy playlist tena izy ny Mix fa lisitra mamorona ho azy (hira 50-350+), ka raha
+    misy mizara rohy Mix dia ilay hira voalohany ihany no tadiaviny.
+    Tsy kitihina ny RDCLAK (album / playlist YouTube Music voafetra)."""
+    try:
+        u = urllib.parse.urlsplit(url.strip())
+    except ValueError:
+        return url
+    host = (u.hostname or "").lower()
+    if not (host.endswith("youtube.com") or host == "youtu.be"):
+        return url
+    q = urllib.parse.parse_qs(u.query)
+    lst = (q.get("list") or [""])[0]
+    if not lst.startswith("RD") or lst.startswith("RDCLAK"):
+        return url
+    vid = (q.get("v") or [""])[0]
+    if host == "youtu.be":
+        vid = vid or u.path.strip("/")
+    if not _VID_RE.match(vid) and _VID_RE.match(lst[-11:]):
+        vid = lst[-11:]  # RD<id>, RDAMVM<id>, RDEM...<id>
+    return f"https://www.youtube.com/watch?v={vid}" if _VID_RE.match(vid) else url
+
+
 def normalize_url(url: str) -> str:
     """Rohy chaîne @handle -> /channel/UC... (misy chaîne alefan'ny YouTube any amin'ny adiresy maty)."""
+    url = mix_to_video(url)
     m = _HANDLE_RE.match(url.strip())
     if not m:
         return url
