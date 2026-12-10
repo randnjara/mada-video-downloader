@@ -17,8 +17,8 @@
   img { width:60px; height:60px; border-radius:16px; }
   h1 { font-size:20px; margin:12px 0 4px; }
   p { color:var(--muted); margin:4px 0 16px; }
-  input { width:100%; height:52px; border-radius:12px; border:1px solid var(--border); background:var(--field); color:var(--text);
-    font:600 22px/1 ui-monospace, Consolas, monospace; text-align:center; letter-spacing:3px; text-transform:uppercase; outline:none; }
+  input { width:100%; height:50px; border-radius:12px; border:1px solid var(--border); background:var(--field); color:var(--text);
+    font:16px "Segoe UI", system-ui, sans-serif; padding:0 14px; outline:none; margin-top:10px; }
   input:focus { border-color:var(--accent); }
   button { margin-top:12px; width:100%; height:50px; border:0; border-radius:12px; background:var(--accent); color:#fff; font:600 16px "Segoe UI", system-ui, sans-serif; cursor:pointer; }
   button:hover { background:var(--accent-h); }
@@ -31,32 +31,39 @@
   <img src="icon-192.png" alt="">
   <h1>Mada Video Downloader</h1>
   <p id="sub"></p>
-  <input id="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" placeholder="ABC-DEF-GHJ" maxlength="11" required>
+  <input id="user" class="f" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+  <input id="pass" class="f" type="password" autocomplete="current-password" required>
   <button id="go" type="submit"></button>
   <div class="err" id="err"></div>
 </form></div>
 <script>
   const L = (navigator.language || "fr").slice(0, 2);
   const TXT = {
-    fr: { sub: "Entrez le code d'accès affiché dans l'app sur votre PC.", go: "Entrer", bad: "Code incorrect. Réessayez dans quelques secondes." },
-    mg: { sub: "Ampidiro ny code d'accès hita ao amin'ny app eo amin'ny PC-nao.", go: "Hiditra", bad: "Diso ny code. Andramo indray afaka segondra vitsy." },
-    en: { sub: "Enter the access code shown in the app on your PC.", go: "Sign in", bad: "Wrong code. Try again in a few seconds." },
+    fr: { sub: "Connectez-vous avec le compte créé dans l'app sur votre PC.", user: "Nom d'utilisateur", pass: "Mot de passe", go: "Se connecter",
+          bad: "Nom d'utilisateur ou mot de passe incorrect.", none: "Aucun compte. Créez-en un dans l'app sur le PC (« Accès depuis Internet »)." },
+    mg: { sub: "Midira amin'ny compte noforoninao tao amin'ny app eo amin'ny PC.", user: "Anarana (utilisateur)", pass: "Tenimiafina", go: "Hiditra",
+          bad: "Diso ny anarana na ny tenimiafina.", none: "Tsy mbola misy compte. Mamorona ao amin'ny app eo amin'ny PC (« Accès depuis Internet »)." },
+    en: { sub: "Sign in with the account created in the app on your PC.", user: "Username", pass: "Password", go: "Sign in",
+          bad: "Wrong username or password.", none: "No account yet. Create one in the app on the PC (\"Access from the Internet\")." },
   };
   const tx = TXT[L] || TXT.fr;
   document.getElementById("sub").textContent = tx.sub;
   document.getElementById("go").textContent = tx.go;
+  document.getElementById("user").placeholder = tx.user;
+  document.getElementById("pass").placeholder = tx.pass;
   document.getElementById("f").onsubmit = async (e) => {
     e.preventDefault();
     const btn = document.getElementById("go"); btn.disabled = true; document.getElementById("err").textContent = "";
     try {
       const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: document.getElementById("code").value }) });
+        body: JSON.stringify({ username: document.getElementById("user").value, password: document.getElementById("pass").value }) });
       if (r.ok) { location.replace("/"); return; }
-      document.getElementById("err").textContent = tx.bad;
+      const j = await r.json().catch(() => ({}));
+      document.getElementById("err").textContent = j.no_users ? tx.none : tx.bad;
     } catch (err) { document.getElementById("err").textContent = String(err); }
     btn.disabled = false;
   };
-  document.getElementById("code").focus();
+  document.getElementById("user").focus();
 </script>
 </body>
 </html>

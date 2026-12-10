@@ -55,7 +55,7 @@ Azo ampiasaina amin'ny téléphone na ordinateur rehetra, na aiza na aiza, ilay 
 tailscale funnel --bg --https=8443 http://127.0.0.1:47815
 ```
 
-Ao amin'ny app eo amin'ny PC no hita ny rohy sy ny **code d'accès** (karatra « Accès depuis Internet »). Raha avy amin'ny internet no miditra: mila ny code, tsy azo kasihina ny dossier ao amin'ny PC, ary misy bokotra **« Enregistrer sur cet appareil »**. Hanajanonana azy: `tailscale funnel --https=8443 off`.
+Ao amin'ny app eo amin'ny PC no hita ny rohy, ary eo no **mamorona compte** (anarana + tenimiafina) (karatra « Accès depuis Internet »). Raha avy amin'ny internet no miditra: mila compte, tsy azo kasihina ny dossier ao amin'ny PC, ary misy bokotra **« Enregistrer sur cet appareil »**. Hanajanonana azy: `tailscale funnel --https=8443 off`.
 
 ### Fanavaozana ho azy
 

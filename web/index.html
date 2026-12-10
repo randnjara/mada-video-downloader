@@ -87,6 +87,13 @@
   .job .acts button { height:34px; padding:0 12px; font-size:12.5px; }
   .err-line { color:var(--warn); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .empty { color:var(--muted); text-align:center; padding:26px 10px; }
+  /* comptes */
+  .acc-head { margin:14px 0 8px; font-size:14px; }
+  .acc-list { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
+  .acc-chip { display:inline-flex; align-items:center; gap:6px; background:var(--sec); border-radius:999px; padding:4px 6px 4px 12px; font-weight:600; font-size:13px; }
+  .acc-chip button { height:24px; width:24px; padding:0; border-radius:50%; font-size:12px; background:transparent; }
+  .acc-chip button:hover { background:var(--sec-h); color:var(--accent); }
+  #accForm input[type=password] { width:100%; height:42px; border-radius:10px; border:1px solid var(--border); background:var(--field); color:var(--text); padding:0 12px; font:inherit; outline:none; }
   /* fichiers à enregistrer sur l'appareil */
   .saves { margin-top:8px; }
   .dl-link { display:inline-flex; gap:6px; align-items:center; color:var(--accent); font-weight:600; text-decoration:none; font-size:13px;
@@ -215,11 +222,14 @@
       <input id="rUrl" type="text" readonly>
       <button data-copy="rUrl" data-i="copy"></button>
     </div>
-    <div class="row wrap-sm">
-      <span class="meta" style="width:48px" data-i="code"></span>
-      <input id="rCode" type="text" readonly style="font:600 18px ui-monospace,Consolas,monospace;letter-spacing:2px">
-      <button data-copy="rCode" data-i="copy"></button>
-    </div>
+    <div class="acc-head"><b data-i="accounts"></b></div>
+    <div id="accList" class="acc-list"></div>
+    <form id="accForm" class="row wrap-sm" autocomplete="off">
+      <input id="accUser" type="text" data-ph="username" autocomplete="off" spellcheck="false">
+      <input id="accPass" type="password" data-ph="password" autocomplete="new-password">
+      <button type="submit" class="btn-dark" data-i="create"></button>
+    </form>
+    <div class="status" id="accMsg"></div>
   </div>
 
   <div class="card" id="folderCard">
@@ -524,7 +534,7 @@ async function init() {
   $("#dir").value = store.get("dir", CFG.dir);
   document.title = "Mada Video Downloader v" + CFG.version;
   if (CFG.remote) { $("#folderCard").hidden = true; }
-  else if (CFG.remote_url) { $("#remoteCard").hidden = false; $("#rUrl").value = CFG.remote_url; $("#rCode").value = CFG.remote_code; }
+  else if (CFG.remote_url) { $("#remoteCard").hidden = false; $("#rUrl").value = CFG.remote_url; renderUsers(CFG.users || []); }
   fillFormats(); applyTheme(store.get("theme", "system")); applyLang(); poll();
   $("#url").focus();
 }
@@ -548,7 +558,28 @@ $("#browse").onclick = async () => {
   catch (e) { setStatus(e.message, true); }
 };
 $("#clear").onclick = () => api("/api/clear", {}).then(poll);
+function renderUsers(list) {
+  $("#accList").innerHTML = list.length
+    ? list.map(u => `<span class="acc-chip">👤 ${esc(u)}<button type="button" data-deluser="${esc(u)}" title="${esc(t("delete"))}">✕</button></span>`).join("")
+    : `<span class="meta">${esc(t("no_accounts"))}</span>`;
+}
+$("#accForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const username = $("#accUser").value.trim(), password = $("#accPass").value;
+  try {
+    const r = await api("/api/users/add", { username, password });
+    renderUsers(r.users); $("#accUser").value = ""; $("#accPass").value = "";
+    $("#accMsg").classList.remove("err"); $("#accMsg").textContent = t("account_created", { name: username });
+  } catch (err) {
+    $("#accMsg").classList.add("err"); $("#accMsg").textContent = t(err.message === "bad_username" ? "bad_username" : err.message === "bad_password" ? "bad_password" : "error");
+  }
+};
 $("#remoteCard").addEventListener("click", async (e) => {
+  const d = e.target.closest("[data-deluser]");
+  if (d) {
+    if (!confirm(t("confirm_delete", { name: d.dataset.deluser }))) return;
+    const r = await api("/api/users/delete", { username: d.dataset.deluser }); renderUsers(r.users); return;
+  }
   const b = e.target.closest("[data-copy]"); if (!b) return;
   const v = $("#" + b.dataset.copy).value;
   try { await navigator.clipboard.writeText(v); } catch { $("#" + b.dataset.copy).select(); document.execCommand("copy"); }

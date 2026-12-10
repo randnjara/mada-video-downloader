@@ -59,23 +59,18 @@ login_fails = {"n": 0, "until": 0.0}
 
 
 def load_remote() -> dict:
-    """{code, url, sessions[]} — le code est créé une seule fois et gardé sur le PC."""
+    """{url, users{}, sessions[]} — comptes pour l'accès depuis Internet, gardés sur le PC."""
     with remote_lock:
         try:
             with open(REMOTE_FILE, encoding="utf-8") as f:
                 r = json.load(f)
         except Exception:
             r = {}
-        changed = False
-        if not r.get("code"):
-            alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # sans 0/O/1/I/L ambigus
-            raw = "".join(secrets.choice(alphabet) for _ in range(9))
-            r["code"] = f"{raw[:3]}-{raw[3:6]}-{raw[6:]}"
-            changed = True
-        r.setdefault("sessions", [])
         r.setdefault("url", "")
-        if changed:
-            save_remote(r)
+        r.setdefault("users", {})
+        # sessions taloha (code d'accès) tsy manan-kery intsony
+        r["sessions"] = [x for x in r.get("sessions", []) if isinstance(x, dict) and x.get("u") in r["users"]]
+        r.pop("code", None)
         return r
 
 
@@ -86,24 +81,60 @@ def save_remote(r: dict):
     os.replace(tmp, REMOTE_FILE)
 
 
-def check_login(code: str) -> str | None:
-    """Mamerina token session raha marina ny code; misy fiarovana amin'ny fanandramana be loatra."""
+USER_RE = re.compile(r"^[A-Za-z0-9._-]{3,32}$")
+PBKDF2_ITER = 200_000
+
+
+def _hash(password: str, salt: bytes, it: int = PBKDF2_ITER) -> str:
+    import hashlib
+    return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, it).hex()
+
+
+def add_user(username: str, password: str) -> str | None:
+    """Mamerina hadisoana (code) na None raha vita."""
+    if not USER_RE.match(username or ""):
+        return "bad_username"
+    if len(password or "") < 6:
+        return "bad_password"
+    r = load_remote()
+    salt = secrets.token_bytes(16)
+    with remote_lock:
+        r["users"][username.lower()] = {"name": username, "salt": salt.hex(), "hash": _hash(password, salt),
+                                        "iter": PBKDF2_ITER, "created": int(time.time())}
+        save_remote(r)
+    return None
+
+
+def delete_user(username: str):
+    r = load_remote()
+    key = (username or "").lower()
+    with remote_lock:
+        r["users"].pop(key, None)
+        r["sessions"] = [x for x in r["sessions"] if x.get("u") != key]
+        save_remote(r)
+
+
+def check_login(username: str, password: str) -> str | None:
+    """Mamerina token session raha marina; misy fiarovana amin'ny fanandramana be loatra."""
     now = time.time()
     if now < login_fails["until"]:
         return None
     r = load_remote()
-    want = r["code"].replace("-", "").upper()
-    got = (code or "").replace("-", "").replace(" ", "").upper()
-    if not hmac.compare_digest(want, got):
+    key = (username or "").strip().lower()
+    u = r["users"].get(key)
+    # kajy foana na tsy misy aza ilay compte (mba tsy ho fantatra amin'ny fotoana)
+    salt = bytes.fromhex(u["salt"]) if u else b"\0" * 16
+    got = _hash(password or "", salt, u["iter"] if u else PBKDF2_ITER)
+    if not u or not hmac.compare_digest(got, u["hash"]):
         login_fails["n"] += 1
-        if login_fails["n"] >= 5:  # 5 diso -> miandry (mitombo isaky ny diso)
+        if login_fails["n"] >= 5:
             login_fails["until"] = now + min(3600, 30 * 2 ** (login_fails["n"] - 5))
         time.sleep(1)
         return None
     login_fails.update(n=0, until=0.0)
     token = secrets.token_urlsafe(32)
     with remote_lock:
-        r["sessions"] = (r["sessions"] + [token])[-50:]
+        r["sessions"] = (r["sessions"] + [{"t": token, "u": key}])[-100:]
         save_remote(r)
     return token
 
@@ -383,7 +414,7 @@ class Handler(BaseHTTPRequestHandler):
             k, _, v = part.strip().partition("=")
             if k == "mada_s":
                 token = v
-        return bool(token) and any(hmac.compare_digest(token, t) for t in load_remote()["sessions"])
+        return bool(token) and any(hmac.compare_digest(token, x["t"]) for x in load_remote()["sessions"])
 
     def _send(self, code, body: bytes, ctype="application/json"):
         self.send_response(code)
@@ -425,9 +456,9 @@ class Handler(BaseHTTPRequestHandler):
             cfg = {"version": VERSION, "dir": default_dir(), "qualities": list(QUALITIES),
                    "video_formats": VIDEO_FORMATS, "audio_formats": AUDIO_FORMATS, "remote": not local,
                    "languages": LANGUAGES, "i18n": T, "system_lang": system_language()}
-            if local:  # ny code dia aseho eto amin'ny PC ihany
+            if local:  # ny lisitry ny compte dia aseho eto amin'ny PC ihany
                 r = load_remote()
-                cfg.update(remote_url=r.get("url", ""), remote_code=r["code"])
+                cfg.update(remote_url=r.get("url", ""), users=[u["name"] for u in r["users"].values()])
             return self._json(cfg)
         if path == "/api/file":
             q = parse_qs(u.query)
@@ -471,9 +502,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             p = self._body()
             if path == "/api/login":
-                token = check_login(p.get("code", ""))
+                token = check_login(p.get("username", ""), p.get("password", ""))
                 if not token:
-                    return self._json({"error": "code"}, 403)
+                    return self._json({"error": "login", "no_users": not load_remote()["users"]}, 403)
                 body = json.dumps({"ok": True}).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
@@ -484,6 +515,16 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if not self._session_ok():
                 return self._json({"error": "login"}, 401)
+            if path in ("/api/users/add", "/api/users/delete"):
+                if not self._is_local():  # ny PC ihany no mamorona / mamafa compte
+                    return self._json({"error": "local only"}, 403)
+                if path == "/api/users/add":
+                    err = add_user((p.get("username") or "").strip(), p.get("password") or "")
+                    if err:
+                        return self._json({"error": err}, 400)
+                else:
+                    delete_user(p.get("username") or "")
+                return self._json({"users": [u["name"] for u in load_remote()["users"].values()]})
             if not self._is_local():
                 # avy amin'ny internet : tsy azo kasihina ny dossier ao amin'ny PC
                 if path in ("/api/open-folder", "/api/choose-folder"):
