@@ -403,7 +403,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def _host_ok(self) -> bool:
         # anti DNS-rebinding : PC (localhost) na rohy Tailscale (*.ts.net) ihany
-        return self._is_local() or self._host().endswith((".ts.net", ".trycloudflare.com"))
+        if self._is_local() or self._host().endswith((".ts.net", ".trycloudflare.com")):
+            return True
+        named = (load_remote().get("named_tunnel") or {}).get("url", "")
+        return bool(named) and self._host() == (urlparse(named).hostname or "").lower()
 
     def _session_ok(self) -> bool:
         if self._is_local():
@@ -652,6 +655,27 @@ def tunnel_manager(port: int):
             os.remove(log)
         except OSError:
             pass
+        named = r.get("named_tunnel") or {}
+        if named.get("config") and os.path.isfile(named["config"]) and named.get("url"):
+            # tunnel manokana amin'ny domaine-nao (adiresy tsy miova)
+            proc = subprocess.Popen([CLOUDFLARED, "tunnel", "--no-autoupdate", "--config", named["config"],
+                                     "--logfile", log, "run"], creationflags=NO_WINDOW,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            url = named["url"].rstrip("/")
+            with remote_lock:
+                r = load_remote()
+                changed = r.get("url") != url
+                r["url"] = url
+                save_remote(r)
+            if changed:
+                for _ in range(5):
+                    if publish_link(url, r.get("pages_repo", "")):
+                        break
+                    time.sleep(30)
+            proc.wait()
+            time.sleep(backoff)
+            backoff = min(300, backoff * 2)
+            continue
         proc = subprocess.Popen([CLOUDFLARED, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{port}",
                                  "--logfile", log], creationflags=NO_WINDOW,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
