@@ -54,7 +54,7 @@ def default_dir() -> str:
 
 # ---------------------------------------------------------------- accès depuis Internet (Tailscale Funnel)
 REMOTE_FILE = os.path.join(HERE, "remote.json")
-remote_lock = threading.Lock()
+remote_lock = threading.RLock()  # reentrant: load_remote() azo antsoina ao anaty "with remote_lock"
 login_fails = {"n": 0, "until": 0.0}
 
 
@@ -403,7 +403,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _host_ok(self) -> bool:
         # anti DNS-rebinding : PC (localhost) na rohy Tailscale (*.ts.net) ihany
-        return self._is_local() or self._host().endswith(".ts.net")
+        return self._is_local() or self._host().endswith((".ts.net", ".trycloudflare.com"))
 
     def _session_ok(self) -> bool:
         if self._is_local():
@@ -434,10 +434,20 @@ class Handler(BaseHTTPRequestHandler):
     PUBLIC = {"/login.html", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png", "/manifest.webmanifest",
               "/sw.js", "/offline.html", "/api/ping"}
 
+    def _log_remote(self, code_hint: str = ""):
+        """Soratana ao amin'ny app.log ny fangatahana avy amin'ny internet (fanampiana raha misy olana)."""
+        if not self._is_local():
+            ip = self.headers.get("Cf-Connecting-Ip") or self.headers.get("X-Forwarded-For") or "?"
+            print(f"[remote] {time.strftime('%H:%M:%S')} {self.command} {urlparse(self.path).path} host={self._host()} ip={ip} {code_hint}",
+                  file=sys.stderr, flush=True)
+
     def do_GET(self):  # noqa: N802
         global last_seen
         if not self._host_ok():
+            self._log_remote("REFUSED(host)")
             return self._send(403, b"forbidden", "text/plain")
+        if urlparse(self.path).path in ("/", "/login.html", "/api/config"):
+            self._log_remote("" if self._session_ok() else "(not logged in)")
         last_seen = time.time()
         u = urlparse(self.path)
         path = u.path
@@ -450,7 +460,17 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         if path == "/api/ping":
-            return self._json({"app": "mada", "version": VERSION})
+            body = json.dumps({"app": "mada", "version": VERSION}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            origin = self.headers.get("Origin") or ""
+            if origin.endswith(".github.io"):  # pejy GitHub (rohy tsy miova) manamarina raha mandeha ny PC
+                self.send_header("Access-Control-Allow-Origin", origin)
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if path == "/api/config":
             local = self._is_local()
             cfg = {"version": VERSION, "dir": default_dir(), "qualities": list(QUALITIES),
@@ -458,7 +478,8 @@ class Handler(BaseHTTPRequestHandler):
                    "languages": LANGUAGES, "i18n": T, "system_lang": system_language()}
             if local:  # ny lisitry ny compte dia aseho eto amin'ny PC ihany
                 r = load_remote()
-                cfg.update(remote_url=r.get("url", ""), users=[u["name"] for u in r["users"].values()])
+                fixed = r.get("public_url") or r.get("url", "")
+                cfg.update(remote_url=fixed, tunnel_url=r.get("url", ""), users=[u["name"] for u in r["users"].values()])
             return self._json(cfg)
         if path == "/api/file":
             q = parse_qs(u.query)
@@ -503,6 +524,7 @@ class Handler(BaseHTTPRequestHandler):
             p = self._body()
             if path == "/api/login":
                 token = check_login(p.get("username", ""), p.get("password", ""))
+                self._log_remote("login OK" if token else "login FAILED")
                 if not token:
                     return self._json({"error": "login", "no_users": not load_remote()["users"]}, 403)
                 body = json.dumps({"ok": True}).encode()
@@ -576,6 +598,93 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:  # noqa: BLE001
             msg = str(e).strip().splitlines()[-1] if str(e).strip() else repr(e)
             return self._json({"error": msg}, 500)
+
+
+# ---------------------------------------------------------------- tunnel Cloudflare (accès Internet)
+CLOUDFLARED = os.path.join(HERE, "bin", "cloudflared.exe" if sys.platform.startswith("win") else "cloudflared")
+NO_WINDOW = 0x08000000 if sys.platform.startswith("win") else 0
+
+
+def _gh_exe() -> str | None:
+    import shutil
+    for c in (shutil.which("gh"), r"C:\Program Files\GitHub CLI\gh.exe"):
+        if c and os.path.isfile(c):
+            return c
+    return None
+
+
+def publish_link(url: str, repo: str) -> bool:
+    """Manoratra ny rohy ankehitriny ao amin'ny url.json (branche gh-pages) -> rohy GitHub tsy miova."""
+    import base64
+    gh = _gh_exe()
+    if not gh or not repo:
+        return False
+    content = json.dumps({"url": url, "updated": int(time.time())}).encode()
+    try:
+        sha = subprocess.run([gh, "api", f"repos/{repo}/contents/url.json?ref=gh-pages", "--jq", ".sha"],
+                             capture_output=True, text=True, timeout=30, creationflags=NO_WINDOW).stdout.strip()
+        args = [gh, "api", "-X", "PUT", f"repos/{repo}/contents/url.json", "-f", "message=Mada: rohy vaovao",
+                "-f", "branch=gh-pages", "-f", "content=" + base64.b64encode(content).decode()]
+        if sha:
+            args += ["-f", "sha=" + sha]
+        r = subprocess.run(args, capture_output=True, text=True, timeout=60, creationflags=NO_WINDOW)
+        return r.returncode == 0
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def tunnel_manager(port: int):
+    """Mandefa cloudflared, maka ny rohy, mamerina azy raha maty (miova ny rohy -> avoaka indray)."""
+    logdir = os.path.join(HERE, "logs")
+    os.makedirs(logdir, exist_ok=True)
+    if sys.platform.startswith("win"):  # tunnel taloha tavela (service novonoina an-keriny)
+        subprocess.run(["powershell", "-NoProfile", "-Command",
+                        "Get-CimInstance Win32_Process -Filter \"Name='cloudflared.exe'\" | Where-Object { $_.ExecutablePath -like '*MadaVideoDownloader*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"],
+                       creationflags=NO_WINDOW, timeout=30, capture_output=True)
+    backoff = 5
+    while True:
+        r = load_remote()
+        if not r.get("tunnel") or not os.path.isfile(CLOUDFLARED):
+            time.sleep(60)
+            continue
+        log = os.path.join(logdir, "cloudflared.log")
+        try:
+            os.remove(log)
+        except OSError:
+            pass
+        proc = subprocess.Popen([CLOUDFLARED, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{port}",
+                                 "--logfile", log], creationflags=NO_WINDOW,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        url = None
+        for _ in range(60):
+            time.sleep(1)
+            try:
+                m = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", open(log, encoding="utf-8", errors="ignore").read())
+            except OSError:
+                m = None
+            if m:
+                url = m.group(0)
+                break
+            if proc.poll() is not None:
+                break
+        if url:
+            backoff = 5
+            with remote_lock:
+                r = load_remote()
+                r["url"] = url
+                save_remote(r)
+            for _ in range(5):  # GitHub mety tsy tafiditra raha vao velona ny PC
+                if publish_link(url, r.get("pages_repo", "")):
+                    break
+                time.sleep(30)
+            proc.wait()  # mijanona eto raha mbola mandeha ny tunnel
+        else:
+            try:
+                proc.kill()
+            except Exception:  # noqa: BLE001
+                pass
+        time.sleep(backoff)
+        backoff = min(300, backoff * 2)
 
 
 # ---------------------------------------------------------------- démarrage
@@ -679,6 +788,8 @@ def main(open_browser=True, keep_alive=False):
     server = make_server()
     if not keep_alive:  # mode "service" (démarrage avec Windows) : tsy mijanona ho azy
         threading.Thread(target=idle_watch, args=(server,), daemon=True).start()
+    else:  # service: tunnel Cloudflare raha navelona
+        threading.Thread(target=tunnel_manager, args=(PORT,), daemon=True).start()
     if open_browser:
         threading.Timer(0.3, open_ui, args=(PORT,)).start()
     try:
