@@ -40,11 +40,11 @@
   const L = (navigator.language || "fr").slice(0, 2);
   const TXT = {
     fr: { sub: "Connectez-vous avec le compte créé dans l'app sur votre PC.", user: "Nom d'utilisateur", pass: "Mot de passe", go: "Se connecter",
-          bad: "Nom d'utilisateur ou mot de passe incorrect.", none: "Aucun compte. Créez-en un dans l'app sur le PC (« Accès depuis Internet »)." },
+          bad: "Nom d'utilisateur ou mot de passe incorrect.", limit: "Ce compte est déjà utilisé sur le nombre maximum d'appareils. Demandez au propriétaire de libérer une place.", none: "Aucun compte. Créez-en un dans l'app sur le PC (« Accès depuis Internet »)." },
     mg: { sub: "Midira amin'ny compte noforoninao tao amin'ny app eo amin'ny PC.", user: "Anarana (utilisateur)", pass: "Tenimiafina", go: "Hiditra",
-          bad: "Diso ny anarana na ny tenimiafina.", none: "Tsy mbola misy compte. Mamorona ao amin'ny app eo amin'ny PC (« Accès depuis Internet »)." },
+          bad: "Diso ny anarana na ny tenimiafina.", limit: "Efa feno ny isan'ny fitaovana avela amin'ity compte ity. Angataho amin'ny tompony mba hanala fitaovana iray.", none: "Tsy mbola misy compte. Mamorona ao amin'ny app eo amin'ny PC (« Accès depuis Internet »)." },
     en: { sub: "Sign in with the account created in the app on your PC.", user: "Username", pass: "Password", go: "Sign in",
-          bad: "Wrong username or password.", none: "No account yet. Create one in the app on the PC (\"Access from the Internet\")." },
+          bad: "Wrong username or password.", limit: "This account is already used on the maximum number of devices. Ask the owner to free a slot.", none: "No account yet. Create one in the app on the PC (\"Access from the Internet\")." },
   };
   const tx = TXT[L] || TXT.fr;
   document.getElementById("sub").textContent = tx.sub;
@@ -59,7 +59,7 @@
         body: JSON.stringify({ username: document.getElementById("user").value, password: document.getElementById("pass").value }) });
       if (r.ok) { location.replace("/"); return; }
       const j = await r.json().catch(() => ({}));
-      document.getElementById("err").textContent = j.no_users ? tx.none : tx.bad;
+      document.getElementById("err").textContent = j.error === "device_limit" ? tx.limit : (j.no_users ? tx.none : tx.bad);
     } catch (err) { document.getElementById("err").textContent = String(err); }
     btn.disabled = false;
   };

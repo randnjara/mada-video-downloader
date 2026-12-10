@@ -89,7 +89,14 @@
   .empty { color:var(--muted); text-align:center; padding:26px 10px; }
   /* comptes */
   .acc-head { margin:14px 0 8px; font-size:14px; }
-  .acc-list { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
+  .acc-list { display:flex; flex-direction:column; gap:8px; margin-bottom:10px; }
+  .acc-row { background:var(--field); border:1px solid var(--border); border-radius:12px; padding:8px 10px; }
+  .acc-top { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .acc-dev { font-size:12.5px; color:var(--muted); background:var(--sec); padding:2px 9px; border-radius:999px; font-weight:600; }
+  .acc-dev.full { color:var(--warn); background:color-mix(in srgb, var(--warn) 18%, transparent); }
+  .acc-lim button, .acc-top .del { height:26px; width:26px; padding:0; font-size:14px; border-radius:7px; margin-left:2px; }
+  .acc-top .del:hover { color:var(--accent); }
+  .lnk3 { height:26px; font-size:12px; padding:0 10px; }
   .acc-chip { display:inline-flex; align-items:center; gap:6px; background:var(--sec); border-radius:999px; padding:4px 6px 4px 12px; font-weight:600; font-size:13px; }
   .acc-chip button { height:24px; width:24px; padding:0; border-radius:50%; font-size:12px; background:transparent; }
   .acc-chip button:hover { background:var(--sec-h); color:var(--accent); }
@@ -534,7 +541,10 @@ async function init() {
   $("#dir").value = store.get("dir", CFG.dir);
   document.title = "Mada Video Downloader v" + CFG.version;
   if (CFG.remote) { $("#folderCard").hidden = true; }
-  else if (CFG.remote_url) { $("#remoteCard").hidden = false; $("#rUrl").value = CFG.remote_url; renderUsers(CFG.users || []); }
+  else if (CFG.remote_url) {
+    $("#remoteCard").hidden = false; $("#rUrl").value = CFG.remote_url; renderUsers(CFG.users || []);
+    setInterval(() => api("/api/users/list", {}).then(r => renderUsers(r.users)).catch(() => {}), 15000);
+  }
   fillFormats(); applyTheme(store.get("theme", "system")); applyLang(); poll();
   $("#url").focus();
 }
@@ -558,10 +568,28 @@ $("#browse").onclick = async () => {
   catch (e) { setStatus(e.message, true); }
 };
 $("#clear").onclick = () => api("/api/clear", {}).then(poll);
+const OPEN_DEVS = new Set();
 function renderUsers(list) {
-  $("#accList").innerHTML = list.length
-    ? list.map(u => `<span class="acc-chip">👤 ${esc(u)}<button type="button" data-deluser="${esc(u)}" title="${esc(t("delete"))}">✕</button></span>`).join("")
-    : `<span class="meta">${esc(t("no_accounts"))}</span>`;
+  window._users = list;
+  if (!list.length) { $("#accList").innerHTML = `<span class="meta">${esc(t("no_accounts"))}</span>`; return; }
+  const when = (ts) => ts ? new Date(ts * 1000).toLocaleString(LANG, { dateStyle: "short", timeStyle: "short" }) : "";
+  $("#accList").innerHTML = list.map(u => {
+    const n = u.devices.length, open = OPEN_DEVS.has(u.name);
+    return `<div class="acc-row">
+      <div class="acc-top">
+        <b>👤 ${esc(u.name)}</b>
+        <span class="acc-dev ${n >= u.max_devices ? "full" : ""}">${esc(t("devices_count", { n, max: u.max_devices }))}</span>
+        <span class="acc-lim"><button type="button" data-lim="${esc(u.name)}" data-d="-1">−</button><button type="button" data-lim="${esc(u.name)}" data-d="1">+</button></span>
+        <span class="grow"></span>
+        ${n ? `<button type="button" class="lnk3" data-devs="${esc(u.name)}">${esc(t(open ? "hide" : "show_devices"))}</button>` : ""}
+        <button type="button" class="del" data-deluser="${esc(u.name)}" title="${esc(t("delete"))}">✕</button>
+      </div>
+      ${open && n ? `<div class="fail-list">${u.devices.map(d => `<div class="fail-row">
+          <span class="tt">📱 ${esc(d.name)} <span class="meta">${esc(d.ip || "")}</span></span>
+          <span class="meta">${esc(t("last_seen", { t: when(d.last) }))}</span>
+          <button type="button" data-revoke="${esc(u.name)}" data-dev="${esc(d.id)}">${esc(t("revoke"))}</button></div>`).join("")}</div>` : ""}
+    </div>`;
+  }).join("");
 }
 $("#accForm").onsubmit = async (e) => {
   e.preventDefault();
@@ -580,6 +608,16 @@ $("#remoteCard").addEventListener("click", async (e) => {
     if (!confirm(t("confirm_delete", { name: d.dataset.deluser }))) return;
     const r = await api("/api/users/delete", { username: d.dataset.deluser }); renderUsers(r.users); return;
   }
+  const lim = e.target.closest("[data-lim]");
+  if (lim) {
+    const u = (window._users || []).find(x => x.name === lim.dataset.lim); if (!u) return;
+    const r = await api("/api/users/limit", { username: u.name, max_devices: Math.max(1, Math.min(20, u.max_devices + (+lim.dataset.d))) });
+    renderUsers(r.users); return;
+  }
+  const dv = e.target.closest("[data-devs]");
+  if (dv) { OPEN_DEVS.has(dv.dataset.devs) ? OPEN_DEVS.delete(dv.dataset.devs) : OPEN_DEVS.add(dv.dataset.devs); renderUsers(window._users || []); return; }
+  const rv = e.target.closest("[data-revoke]");
+  if (rv) { const r = await api("/api/users/revoke", { username: rv.dataset.revoke, device: rv.dataset.dev }); renderUsers(r.users); return; }
   const b = e.target.closest("[data-copy]"); if (!b) return;
   const v = $("#" + b.dataset.copy).value;
   try { await navigator.clipboard.writeText(v); } catch { $("#" + b.dataset.copy).select(); document.execCommand("copy"); }

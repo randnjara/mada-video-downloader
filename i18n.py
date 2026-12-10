@@ -334,3 +334,19 @@ _ACC = {
 }
 for _k, _v in _ACC.items():
     T[_k].update(_v)
+
+# Appareils par compte
+_DEV = {
+    "en": {"devices_count": "{n}/{max} devices", "show_devices": "Devices", "revoke": "Remove", "last_seen": "seen {t}"},
+    "fr": {"devices_count": "{n}/{max} appareils", "show_devices": "Appareils", "revoke": "Retirer", "last_seen": "vu {t}"},
+    "mg": {"devices_count": "fitaovana {n}/{max}", "show_devices": "Fitaovana", "revoke": "Esory", "last_seen": "hita {t}"},
+    "es": {"devices_count": "{n}/{max} dispositivos", "show_devices": "Dispositivos", "revoke": "Quitar", "last_seen": "visto {t}"},
+    "pt": {"devices_count": "{n}/{max} aparelhos", "show_devices": "Aparelhos", "revoke": "Remover", "last_seen": "visto {t}"},
+    "de": {"devices_count": "{n}/{max} Geräte", "show_devices": "Geräte", "revoke": "Entfernen", "last_seen": "zuletzt {t}"},
+    "it": {"devices_count": "{n}/{max} dispositivi", "show_devices": "Dispositivi", "revoke": "Rimuovi", "last_seen": "visto {t}"},
+    "ru": {"devices_count": "устройств: {n}/{max}", "show_devices": "Устройства", "revoke": "Удалить", "last_seen": "был {t}"},
+    "zh": {"devices_count": "设备 {n}/{max}", "show_devices": "设备", "revoke": "移除", "last_seen": "上次 {t}"},
+    "ja": {"devices_count": "端末 {n}/{max}", "show_devices": "端末", "revoke": "削除", "last_seen": "最終 {t}"},
+}
+for _k, _v in _DEV.items():
+    T[_k].update(_v)

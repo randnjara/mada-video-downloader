@@ -52,6 +52,37 @@ def default_dir() -> str:
     return DownloadOptions(url="").output_dir
 
 
+REMOTE_KEEP_HOURS = 24  # video alain'ny olona avy amin'ny internet : fafana ho azy aorian'ny 24 ora
+
+
+def remote_dir(user: str) -> str:
+    safe = re.sub(r"[^A-Za-z0-9._-]", "_", user or "_")
+    return os.path.join(default_dir(), "_internet", safe)
+
+
+def cleanup_remote_files():
+    """Mamafa ireo fichier tao amin'ny _internet efa mihoatra ny REMOTE_KEEP_HOURS."""
+    while True:
+        base = os.path.join(default_dir(), "_internet")
+        limit = time.time() - REMOTE_KEEP_HOURS * 3600
+        with jobs_lock:
+            busy = {os.path.normcase(f) for j in jobs.values() if j["status"] in ("queued", "downloading") for f in j["files"]}
+        for root, dirs, files in os.walk(base, topdown=False):
+            for f in files:
+                fp = os.path.join(root, f)
+                try:
+                    if os.path.getmtime(fp) < limit and os.path.normcase(fp) not in busy:
+                        os.remove(fp)
+                except OSError:
+                    pass
+            if root != base:
+                try:
+                    os.rmdir(root)  # raha foana ihany
+                except OSError:
+                    pass
+        time.sleep(1800)
+
+
 # ---------------------------------------------------------------- accès depuis Internet (Tailscale Funnel)
 REMOTE_FILE = os.path.join(HERE, "remote.json")
 remote_lock = threading.RLock()  # reentrant: load_remote() azo antsoina ao anaty "with remote_lock"
@@ -100,7 +131,7 @@ def add_user(username: str, password: str) -> str | None:
     salt = secrets.token_bytes(16)
     with remote_lock:
         r["users"][username.lower()] = {"name": username, "salt": salt.hex(), "hash": _hash(password, salt),
-                                        "iter": PBKDF2_ITER, "created": int(time.time())}
+                                        "iter": PBKDF2_ITER, "created": int(time.time()), "max_devices": DEFAULT_DEVICES}
         save_remote(r)
     return None
 
@@ -114,8 +145,56 @@ def delete_user(username: str):
         save_remote(r)
 
 
-def check_login(username: str, password: str) -> str | None:
-    """Mamerina token session raha marina; misy fiarovana amin'ny fanandramana be loatra."""
+DEFAULT_DEVICES = 2
+
+
+def describe_ua(ua: str) -> str:
+    """Anarana fohy ho an'ny fitaovana (oh: « Chrome · Android »)."""
+    ua = ua or ""
+    os_ = next((n for k, n in (("Android", "Android"), ("iPhone", "iPhone"), ("iPad", "iPad"), ("Windows", "Windows"),
+                               ("Mac OS", "Mac"), ("CrOS", "Chromebook"), ("Linux", "Linux")) if k in ua), "?")
+    br = next((n for k, n in (("Edg/", "Edge"), ("OPR/", "Opera"), ("SamsungBrowser", "Samsung Internet"),
+                              ("Firefox/", "Firefox"), ("Chrome/", "Chrome"), ("Safari/", "Safari")) if k in ua), "Navigateur")
+    return f"{br} · {os_}"
+
+
+def session_id(token: str) -> str:
+    import hashlib
+    return hashlib.sha256(token.encode()).hexdigest()[:10]  # aseho fa tsy ny token mihitsy
+
+
+def users_public(r: dict) -> list[dict]:
+    out = []
+    for key, u in r["users"].items():
+        devs = [{"id": session_id(x["t"]), "name": x.get("dev") or "?", "ip": x.get("ip", ""), "last": x.get("last", 0),
+                 "created": x.get("created", 0)} for x in r["sessions"] if x.get("u") == key]
+        out.append({"name": u["name"], "max_devices": u.get("max_devices", DEFAULT_DEVICES),
+                    "devices": sorted(devs, key=lambda d: -(d["last"] or 0))})
+    return out
+
+
+def set_max_devices(username: str, n: int):
+    r = load_remote()
+    with remote_lock:
+        u = r["users"].get((username or "").lower())
+        if u:
+            u["max_devices"] = max(1, min(20, int(n)))
+            save_remote(r)
+
+
+def revoke_device(username: str, dev_id: str | None):
+    """Manala fitaovana iray (na rehetra raha dev_id = None)."""
+    r = load_remote()
+    key = (username or "").lower()
+    with remote_lock:
+        r["sessions"] = [x for x in r["sessions"]
+                         if not (x.get("u") == key and (dev_id is None or session_id(x["t"]) == dev_id))]
+        save_remote(r)
+
+
+def check_login(username: str, password: str, ua: str = "", ip: str = "", old_token: str = "") -> str | None:
+    """Mamerina token session raha marina; misy fiarovana amin'ny fanandramana be loatra.
+    Mamerina "LIMIT" raha efa feno ny fitaovana avela ho an'io compte io."""
     now = time.time()
     if now < login_fails["until"]:
         return None
@@ -132,9 +211,18 @@ def check_login(username: str, password: str) -> str | None:
         time.sleep(1)
         return None
     login_fails.update(n=0, until=0.0)
-    token = secrets.token_urlsafe(32)
     with remote_lock:
-        r["sessions"] = (r["sessions"] + [{"t": token, "u": key}])[-100:]
+        # fitaovana efa niditra teo aloha (cookie mbola manan-kery) : tsy maka toerana vaovao
+        if old_token:
+            r["sessions"] = [x for x in r["sessions"] if not hmac.compare_digest(x["t"], old_token)]
+        mine = [x for x in r["sessions"] if x.get("u") == key]
+        if len(mine) >= u.get("max_devices", DEFAULT_DEVICES):
+            save_remote(r)
+            return "LIMIT"
+        token = secrets.token_urlsafe(32)
+        now_i = int(time.time())
+        r["sessions"] = (r["sessions"] + [{"t": token, "u": key, "dev": describe_ua(ua), "ip": ip,
+                                           "created": now_i, "last": now_i}])[-500:]
         save_remote(r)
     return token
 
@@ -299,7 +387,7 @@ def run_job(job: dict, opts: DownloadOptions):
             job["finished_at"] = time.time()
 
 
-def start_job(p: dict) -> dict:
+def start_job(p: dict, owner: str | None = None) -> dict:
     audio = p.get("mode") == "audio"
     fmt = p.get("format") or ("mp3" if audio else "mp4")
     opts = DownloadOptions(
@@ -318,7 +406,7 @@ def start_job(p: dict) -> dict:
            "quality": opts.quality, "format": fmt, "dir": opts.output_dir, "status": "queued", "progress": 0,
            "speed": "", "eta": "", "file": "", "item": "", "done_files": 0, "error": "", "log": [],
            "cancel": False, "created": time.time(), "params": dict(p), "seen": {}, "done_ids": set(), "failed": {},
-           "files": [],
+           "files": [], "owner": owner,
            "retry_of": p.get("retry_of")}
     with jobs_lock:
         jobs[job["id"]] = job
@@ -338,13 +426,13 @@ def retry_job(job: dict, only: str | None = None) -> list[dict]:
     if with_index and not base.get("single"):
         p = dict(base, items=compress(f["index"] for f in with_index))
         p["title"] = (with_index[0].get("title") if len(with_index) == 1 else job["title"]) or job["title"]
-        created.append(start_job(p))
+        created.append(start_job(p, job.get("owner")))
     for f in failed:
         if f in with_index and not base.get("single"):
             continue
         url = video_url(f) or (job["url"] if base.get("single") or len(failed) == 1 else None)
         if url:
-            created.append(start_job(dict(base, url=url, items="", single=True, title=f.get("title") or "")))
+            created.append(start_job(dict(base, url=url, items="", single=True, title=f.get("title") or ""), job.get("owner")))
     # tsy aseho intsony ho "tsy tafidina" ireo naverina
     with jobs_lock:
         for f in failed:
@@ -408,16 +496,35 @@ class Handler(BaseHTTPRequestHandler):
         named = (load_remote().get("named_tunnel") or {}).get("url", "")
         return bool(named) and self._host() == (urlparse(named).hostname or "").lower()
 
-    def _session_ok(self) -> bool:
-        if self._is_local():
-            return True
-        cookie = self.headers.get("Cookie") or ""
-        token = ""
-        for part in cookie.split(";"):
+    def _token(self) -> str:
+        for part in (self.headers.get("Cookie") or "").split(";"):
             k, _, v = part.strip().partition("=")
             if k == "mada_s":
-                token = v
-        return bool(token) and any(hmac.compare_digest(token, x["t"]) for x in load_remote()["sessions"])
+                return v
+        return ""
+
+    def _session_user(self) -> str | None:
+        """Anaran'ny compte (kely) ho an'ny fangatahana avy amin'ny internet; None raha tsy tafiditra."""
+        token = self._token()
+        if not token:
+            return None
+        r = load_remote()
+        for x in r["sessions"]:
+            if hmac.compare_digest(token, x["t"]):
+                now_i = int(time.time())
+                if now_i - x.get("last", 0) > 300:  # tsy soratana isaky ny fangatahana
+                    with remote_lock:
+                        x["last"] = now_i
+                        save_remote(r)
+                return x["u"]
+        return None
+
+    def _session_ok(self) -> bool:
+        return self._is_local() or self._session_user() is not None
+
+    def _owner(self) -> str | None:
+        """None = PC (mahita ny rehetra); raha tsy izany anaran'ny compte."""
+        return None if self._is_local() else self._session_user()
 
     def _send(self, code, body: bytes, ctype="application/json"):
         self.send_response(code)
@@ -482,12 +589,15 @@ class Handler(BaseHTTPRequestHandler):
             if local:  # ny lisitry ny compte dia aseho eto amin'ny PC ihany
                 r = load_remote()
                 fixed = r.get("public_url") or r.get("url", "")
-                cfg.update(remote_url=fixed, tunnel_url=r.get("url", ""), users=[u["name"] for u in r["users"].values()])
+                cfg.update(remote_url=fixed, tunnel_url=r.get("url", ""), users=users_public(r))
             return self._json(cfg)
         if path == "/api/file":
             q = parse_qs(u.query)
+            owner = self._owner()
             with jobs_lock:
                 j = jobs.get((q.get("job") or [""])[0])
+                if j and owner is not None and j.get("owner") != owner:
+                    j = None  # tsy azo alaina ny fichier an'olon-kafa
                 files = list(j["files"]) if j else []
             try:
                 fpath = files[int((q.get("i") or ["-1"])[0])]
@@ -506,8 +616,10 @@ class Handler(BaseHTTPRequestHandler):
                     self.wfile.write(chunk)
             return
         if path == "/api/jobs":
+            owner = self._owner()
             with jobs_lock:
-                return self._json([public(j) for j in sorted(jobs.values(), key=lambda j: -j["created"])])
+                mine = [j for j in jobs.values() if owner is None or j.get("owner") == owner]
+                return self._json([public(j) for j in sorted(mine, key=lambda j: -j["created"])])
         # fichiers statiques
         rel = "index.html" if path in ("/", "") else path.lstrip("/")
         full = os.path.normpath(os.path.join(WEB, rel))
@@ -526,8 +638,12 @@ class Handler(BaseHTTPRequestHandler):
         try:
             p = self._body()
             if path == "/api/login":
-                token = check_login(p.get("username", ""), p.get("password", ""))
-                self._log_remote("login OK" if token else "login FAILED")
+                ip = self.headers.get("Cf-Connecting-Ip") or self.headers.get("X-Forwarded-For") or ""
+                token = check_login(p.get("username", ""), p.get("password", ""),
+                                    self.headers.get("User-Agent", ""), ip.split(",")[0].strip(), self._token())
+                self._log_remote("login LIMIT" if token == "LIMIT" else ("login OK" if token else "login FAILED"))
+                if token == "LIMIT":
+                    return self._json({"error": "device_limit"}, 403)
                 if not token:
                     return self._json({"error": "login", "no_users": not load_remote()["users"]}, 403)
                 body = json.dumps({"ok": True}).encode()
@@ -540,22 +656,29 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if not self._session_ok():
                 return self._json({"error": "login"}, 401)
-            if path in ("/api/users/add", "/api/users/delete"):
-                if not self._is_local():  # ny PC ihany no mamorona / mamafa compte
+            if path.startswith("/api/users/"):
+                if not self._is_local():  # ny PC ihany no mitantana ny compte
                     return self._json({"error": "local only"}, 403)
+                name = p.get("username") or ""
                 if path == "/api/users/add":
-                    err = add_user((p.get("username") or "").strip(), p.get("password") or "")
+                    err = add_user(name.strip(), p.get("password") or "")
                     if err:
                         return self._json({"error": err}, 400)
-                else:
-                    delete_user(p.get("username") or "")
-                return self._json({"users": [u["name"] for u in load_remote()["users"].values()]})
+                elif path == "/api/users/delete":
+                    delete_user(name)
+                elif path == "/api/users/limit":
+                    set_max_devices(name, p.get("max_devices") or DEFAULT_DEVICES)
+                elif path == "/api/users/revoke":
+                    revoke_device(name, p.get("device"))
+                elif path != "/api/users/list":
+                    return self._json({"error": "unknown"}, 404)
+                return self._json({"users": users_public(load_remote())})
             if not self._is_local():
                 # avy amin'ny internet : tsy azo kasihina ny dossier ao amin'ny PC
                 if path in ("/api/open-folder", "/api/choose-folder"):
                     return self._json({"error": "local only"}, 403)
                 if path == "/api/download":
-                    p["dir"] = default_dir()
+                    p["dir"] = remote_dir(self._owner() or "_")
             if path == "/api/info":
                 info = get_info(p["url"])
                 kind = "playlist" if info.get("_type") == "playlist" else "video"
@@ -574,22 +697,28 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/download":
                 if not (p.get("url") or "").strip():
                     return self._json({"error": "url"}, 400)
-                return self._json(public(start_job(p)))
+                return self._json(public(start_job(p, self._owner())))
+            owner = self._owner()
             if path == "/api/retry":
                 with jobs_lock:
                     j = jobs.get(p.get("id"))
+                if j and owner is not None and j.get("owner") != owner:
+                    j = None
                 if not j:
                     return self._json({"error": "job"}, 404)
                 return self._json([public(x) for x in retry_job(j, p.get("video"))])
             if path == "/api/cancel":
                 with jobs_lock:
                     j = jobs.get(p.get("id"))
+                    if j and owner is not None and j.get("owner") != owner:
+                        j = None
                     if j:
                         j["cancel"] = True
                 return self._json({"ok": bool(j)})
             if path == "/api/clear":
                 with jobs_lock:
-                    for k in [k for k, j in jobs.items() if j["status"] in ("done", "partial", "error", "cancelled")]:
+                    for k in [k for k, j in jobs.items() if j["status"] in ("done", "partial", "error", "cancelled")
+                              and (owner is None or j.get("owner") == owner)]:
                         del jobs[k]
                 return self._json({"ok": True})
             if path == "/api/open-folder":
@@ -810,6 +939,7 @@ def main(open_browser=True, keep_alive=False):
             open_ui(port)
         return
     server = make_server()
+    threading.Thread(target=cleanup_remote_files, daemon=True).start()
     if not keep_alive:  # mode "service" (démarrage avec Windows) : tsy mijanona ho azy
         threading.Thread(target=idle_watch, args=(server,), daemon=True).start()
     else:  # service: tunnel Cloudflare raha navelona
