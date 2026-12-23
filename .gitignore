@@ -11,3 +11,5 @@ downloads/
 version.py
 .port
 remote.json
+remote.json.bak
+*.tmp

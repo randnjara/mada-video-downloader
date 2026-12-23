@@ -92,11 +92,16 @@ login_fails = {"n": 0, "until": 0.0}
 def load_remote() -> dict:
     """{url, users{}, sessions[]} — comptes pour l'accès depuis Internet, gardés sur le PC."""
     with remote_lock:
-        try:
-            with open(REMOTE_FILE, encoding="utf-8") as f:
-                r = json.load(f)
-        except Exception:
-            r = {}
+        r = {}
+        for path in (REMOTE_FILE, REMOTE_FILE + ".bak"):  # .bak: raha simba ny fichier (jiro tapaka)
+            try:
+                with open(path, encoding="utf-8") as f:
+                    data = json.load(f)
+                if isinstance(data, dict):
+                    r = data
+                    break
+            except Exception:  # noqa: BLE001
+                continue
         r.setdefault("url", "")
         r.setdefault("users", {})
         # sessions taloha (code d'accès) tsy manan-kery intsony
@@ -106,10 +111,14 @@ def load_remote() -> dict:
 
 
 def save_remote(r: dict):
-    tmp = REMOTE_FILE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(r, f, indent=2)
-    os.replace(tmp, REMOTE_FILE)
+    # fsync: tena voasoratra eo amin'ny disque vao soloina (tsy ho simba raha tapaka ny jiro)
+    for path in (REMOTE_FILE, REMOTE_FILE + ".bak"):
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(r, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
 
 
 USER_RE = re.compile(r"^[A-Za-z0-9._-]{3,32}$")
@@ -827,9 +836,12 @@ def tunnel_manager(port: int):
     logdir = os.path.join(HERE, "logs")
     os.makedirs(logdir, exist_ok=True)
     if sys.platform.startswith("win"):  # tunnel taloha tavela (service novonoina an-keriny)
-        subprocess.run(["powershell", "-NoProfile", "-Command",
+        try:
+            subprocess.run(["powershell", "-NoProfile", "-Command",
                         "Get-CimInstance Win32_Process -Filter \"Name='cloudflared.exe'\" | Where-Object { $_.ExecutablePath -like '*MadaVideoDownloader*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"],
                        creationflags=NO_WINDOW, timeout=30, capture_output=True)
+        except (OSError, subprocess.SubprocessError):
+            pass  # PC miadana rehefa vao mirehitra: alefa ihany ny tunnel
     backoff = 5
     while True:
         r = load_remote()
@@ -920,6 +932,11 @@ def running_port() -> int | None:
 class ExclusiveServer(ThreadingHTTPServer):
     allow_reuse_address = False  # tsy mizara port amin'ny app hafa
     daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        if isinstance(sys.exc_info()[1], ConnectionError):
+            return  # nakaton'ny navigateur (pause, pejy nakatona): tsy olana
+        super().handle_error(request, client_address)
 
     def server_bind(self):
         import socket

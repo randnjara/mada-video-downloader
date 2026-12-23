@@ -141,6 +141,16 @@ def update_ytdlp(state):
     save_state(state)
 
 
+def restart():
+    """Averina alefa ny launcher ao anaty process vaovao rehefa avy nanavao bibliothèque.
+
+    Tsy azo atao ny mamafa ny yt_dlp ao amin'ny sys.modules dia manao import indray: roa heny ny patch
+    ataony amin'ny urllib3 ka lasa « 'Urllib3PercentREOverride' object has no attribute 'sub' »."""
+    env = dict(os.environ, MADA_RESTARTED="1")
+    subprocess.Popen([sys.executable, os.path.abspath(__file__), *sys.argv[1:]], cwd=HERE, env=env)
+    sys.exit(0)
+
+
 def show_message(title, text):
     try:
         import tkinter as tk
@@ -231,14 +241,14 @@ def main():
         # bibliothèque simba na tsy feno: amboarina ho azy
         repair_window(lambda: pip_install("--force-reinstall", "--no-deps", "yt-dlp[default]")
                       or pip_install("-r", "requirements.txt"))
-        for m in [k for k in sys.modules if k in ("app", "core", "updater", "i18n", "web_server") or k.startswith("yt_dlp")]:
-            del sys.modules[m]
+        if not os.environ.get("MADA_RESTARTED"):
+            restart()
     # fanavaozana yt-dlp (indray mandeha isan-kerinandro) ALOHA ny hanokafana ny app,
     # mba tsy hisy fanavaozana mandritra ny téléchargement
     if time.time() - state.get("ytdlp_checked", 0) >= 7 * 86400:
         repair_window(lambda: update_ytdlp(state))
-        for m in [k for k in sys.modules if k.startswith("yt_dlp") or k in ("app", "core")]:
-            del sys.modules[m]
+        if not os.environ.get("MADA_RESTARTED"):
+            restart()
     try:
         start_app()
     except Exception:
